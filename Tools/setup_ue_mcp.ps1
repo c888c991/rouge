@@ -53,8 +53,8 @@ function Get-ProjectFromProc($proc) {
 
 function Get-NodeVersion($exe) {
     try {
-        $raw = & $exe -v 2>$null
-        if ($raw -match '^v(\d+)\.(\d+)\.(\d+)') { return [version]"{0}.{1}.{2}" -f $Matches[1], $Matches[2], $Matches[3] }
+        $raw = (@(& $exe -v 2>$null) -join '').Trim()
+        if ($raw -match 'v(\d+)\.(\d+)\.(\d+)') { return [version]"{0}.{1}.{2}" -f $Matches[1], $Matches[2], $Matches[3] }
     } catch { }
     return $null
 }
@@ -144,14 +144,18 @@ Ok "工程: $projectFile"
 
 # ---------------------------------------------------------------- 2 Node
 Step 2 '准备 Node.js 22+'
-$existing = Get-Command node -ErrorAction SilentlyContinue
+$existing = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($existing) {
-    $v = Get-NodeVersion $existing.Source
+    $nodeExe = $existing.Source
+    if (-not $nodeExe) { $nodeExe = $existing.Path }
+    if (-not $nodeExe) { $nodeExe = 'node' }
+    $v = Get-NodeVersion $nodeExe
     if ($v -and $v -ge [version]'22.0.0') {
-        $NodePath = $existing.Source
+        $NodePath = $nodeExe
         Ok "已在 PATH: $NodePath (v$v)"
     } else {
-        Warn "PATH 里的 Node 版本过低（$v），需要 >= 22"
+        $shown = if ($v) { "v$v" } else { '无法识别' }
+        Warn "PATH 里的 Node 版本不可用（$shown），需要 >= 22"
     }
 }
 
@@ -210,12 +214,25 @@ if (Test-Path $BinPath) {
     Ok "已安装: $BinPath"
 } else {
     New-Item -ItemType Directory -Force -Path $McpDir | Out-Null
-    Note "npm install --prefix $McpDir $McpPackage（首次约 1 分钟）"
-    & $NpmCmd install --prefix $McpDir $McpPackage --no-audit --no-fund 2>&1 |
+    $mirror = 'https://registry.npmmirror.com'
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+
+    Note "npm install $McpPackage（首次约 1 分钟）"
+    & $NpmCmd install --prefix $McpDir $McpPackage --no-audit --no-fund --fetch-retries=2 2>&1 |
         ForEach-Object { Note $_ }
+
+    if (-not (Test-Path $BinPath)) {
+        Warn "默认源失败（exit=$LASTEXITCODE），改用国内镜像 $mirror 重试"
+        & $NpmCmd install --prefix $McpDir $McpPackage --no-audit --no-fund `
+            --registry $mirror --fetch-retries=2 2>&1 | ForEach-Object { Note $_ }
+    }
+    $ErrorActionPreference = $prevEap
+
     if (-not (Test-Path $BinPath)) {
         Fail "安装后仍找不到 $BinPath"
-        Note '可能是网络或 npm 源问题，检查 npm config get registry'
+        Note '手动排查: npm config get registry / ping registry.npmjs.org'
+        Note "也可手动执行: & `"$NpmCmd`" install --prefix `"$McpDir`" $McpPackage --registry $mirror"
         exit 1
     }
     Ok "已安装: $BinPath"
