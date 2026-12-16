@@ -1,0 +1,8 @@
+RowName,DisplayName,Category,Price,PriceGrowthPerPurchase,MaxPurchasesPerRun,StockWeight,RequiresWeaponEquipped
+SHOP_RISK_01,风险缓解剂,RiskMitigation,40,10,0,1.00,False
+SHOP_REFRESH_TICKET,技能刷新券,RefreshTicket,30,10,0,0.80,False
+SHOP_PASSIVE_SLOT,被动技能槽扩展,PassiveSlot,120,0,1,0.40,False
+SHOP_AFFIX_PISTOL,手枪词条重塑,AffixReroll,60,20,3,0.70,True
+SHOP_AFFIX_KNIFE,小刀词条重塑,AffixReroll,60,20,3,0.50,True
+SHOP_STAT_MAXHP,基础数值提升（生命上限）,StatBoost,50,15,0,1.00,False
+SHOP_REFRESH_BOOST,刷新倾向增幅器,RefreshBoost,45,0,2,0.50,False

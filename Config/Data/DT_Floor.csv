@@ -1,0 +1,6 @@
+RowName,DisplayName,WaveCount,IsBossFloor,HasShopAfterWaves,HasPreEvacuationShop,HasEvacuationPoint,EnemyPoolId,LightingTheme,RiskCurveId,GoldBase,ShopPoolId
+F01,1F大厅,3,False,True,False,False,EP_F01,Theme_Lobby,RC_F01,50,SP_STD
+F02,2F标准楼层,3,False,True,False,False,EP_F02,Theme_Std,RC_F02,60,SP_STD
+F03,3F主题变体楼层,3,False,True,False,False,EP_F03,Theme_Alt,RC_F03,70,SP_STD
+F04,4F精英压力楼层,3,False,True,False,False,EP_F04,Theme_Elite,RC_F04,80,SP_STD
+F05,5F顶层Boss区,1,True,True,True,True,EP_F05,Theme_Boss,RC_F05,120,SP_BOSS

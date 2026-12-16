@@ -1,0 +1,4 @@
+RowName,SlotsFreeMin,SlotsFreeMax,NewUnlockWeight,UpgradeWeight,ReplaceWeight,MinUpgradeOptions
+Draft_NotFull,3,99,0.65,0.35,0.00,0
+Draft_NearFull,1,2,0.45,0.55,0.00,0
+Draft_Full,0,0,0.00,0.75,0.25,1

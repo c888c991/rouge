@@ -1,0 +1,122 @@
+# 配置表结构与校验规则
+
+所有配置表位于 `Config/Data/`，UTF-8 编码，第一行为表头。表头必须与 `Source/Rouge/Public/RougeTypes.h` 中的结构体字段名**完全一致**（大小写敏感），否则 DataTable 导入会丢列。
+
+枚举在 CSV 中直接写枚举值名，例如 `Active`、`Passive`、`RiskMitigation`。
+
+## 1. DT_Archetype.csv → `FArchetypeRow`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| RowName | FName | 流派 ID，如 `ARCH_01` |
+| DisplayName | FText | 显示名（占位） |
+| IsGeneric | bool | 通用流派为 true，只做独立统计，不参与六选一与主导权重 |
+| SortOrder | int32 | UI 排序 |
+
+规则：非通用流派恰好 6 个。
+
+## 2. DT_Skill.csv → `FSkillRow`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| RowName | FName | 技能 ID |
+| DisplayName | FText | 显示名 |
+| ArchetypeId | FName | 所属流派，必须存在于流派表 |
+| SkillType | ESkillType | `Active` / `Passive` |
+| MaxLevel | int32 | 1—4，技能库计数 1级=1 … 4级=4 |
+| IsStarter | bool | 是否为该流派默认开局启动技能 |
+| InNormalPool | bool | 是否进入普通三选一解锁池 |
+| GrantsLethalRisk | bool | 是否开启致命风险线 |
+| IsExternalVersion | bool | 外援版（其他流派致命技能的非致命版本） |
+| WeaponTarget | EWeaponTarget | `None`/`Pistol`/`Knife`/`Secondary`/`Consumable` |
+| Description | FString | 备注 |
+
+规则：
+
+- 每个非通用流派恰好 1 个 `IsStarter`，合计 6 个，即开局六选一的候选数。
+- 启动技能必须 `InNormalPool=False`、`GrantsLethalRisk=False`。
+- `IsExternalVersion=True` 的技能必须 `GrantsLethalRisk=False`。
+
+## 3. DT_GrowthParams.csv → `FGrowthParamsRow`（单行，RowName=`Default`）
+
+| 字段 | 占位值 | 说明 |
+| --- | --- | --- |
+| LibraryCapDefault | 8 | 技能库默认上限（占格） |
+| ActiveCapDefault | 3 | 主动技能默认上限 |
+| LibraryCapHard | 11 | 全局硬上限 |
+| ActiveCapHard | 4 | 主动技能全局硬上限 |
+| BaseWeightDominant | 0.50 | 2/3 号位基础权重：主导 |
+| BaseWeightGeneric | 0.25 | 基础权重：通用 |
+| BaseWeightOther | 0.25 | 基础权重：其他流派 |
+| DominantWeightCap | 0.70 | 主导流派归一化封顶 |
+| PityInterval | 3 | 每 N 次升级保底 1 个主导流派技能 |
+| FreeRefreshCount | 1 | 每次升级免费刷新次数 |
+| RefreshDominantBonus | 0.15 | 刷新倾向增幅器：下一次刷新主导权重相对增幅 |
+
+规则：三项基础权重合计为 1；封顶 ∈ (0,1] 且不低于基础主导权重；默认上限不得超过硬上限；保底间隔 ≥ 1。
+
+## 4. DT_DraftStateWeights.csv → `FDraftStateWeightRow`
+
+| RowName | SlotsFreeMin | SlotsFreeMax | NewUnlock | Upgrade | Replace | MinUpgradeOptions |
+| --- | --- | --- | --- | --- | --- | --- |
+| Draft_NotFull | 3 | 99 | 0.65 | 0.35 | 0.00 | 0 |
+| Draft_NearFull | 1 | 2 | 0.45 | 0.55 | 0.00 | 0 |
+| Draft_Full | 0 | 0 | 0.00 | 0.75 | 0.25 | 1 |
+
+规则：恰好 3 行；每行权重合计为 1；有空格时新解锁权重 > 0；满库态替换权重 > 0 且 `MinUpgradeOptions ≥ 1`；格子区间必须覆盖 0—`LibraryCapHard`。
+
+## 5. DT_Floor.csv → `FFloorRow`
+
+| 字段 | 说明 |
+| --- | --- |
+| RowName | 楼层 ID：`F01`—`F05` |
+| DisplayName | 显示名 |
+| WaveCount | 波数；普通层必须 3，Boss 层必须 1 |
+| IsBossFloor | 是否 Boss 层 |
+| HasShopAfterWaves | 波次结束是否有楼梯间商店 |
+| HasPreEvacuationShop | Boss 后是否有撤离前商店 |
+| HasEvacuationPoint | 是否有楼顶撤离点 |
+| EnemyPoolId / LightingTheme / RiskCurveId / ShopPoolId | 楼层变体引用（后续接入） |
+| GoldBase | 本层结算基础金币 |
+
+规则：恰好 5 层；恰好 1 个 Boss 层且必须同时开启撤离前商店与撤离点；每层至少有一种商店入口。
+
+## 6. DT_Wave.csv → `FWaveRow`
+
+| 字段 | 说明 |
+| --- | --- |
+| RowName | 建议 `F01_W1` 形式 |
+| FloorId | 必须存在于楼层表 |
+| WaveIndex | 从 1 开始连续 |
+| EnemyCount | 必须 > 0 |
+| EliteCount / EliteChance | 精英数量与出现概率 |
+| SpawnGroup | 刷怪点分组 |
+| GoldDropChance | 击杀掉金币概率 |
+
+规则：每层波次条数 = `WaveCount`，`WaveIndex` 必须为 1—N 连续且不重复。
+
+## 7. DT_ShopItem.csv → `FShopItemRow`
+
+| 字段 | 说明 |
+| --- | --- |
+| RowName | 商品 ID |
+| Category | `RiskMitigation` / `RefreshTicket` / `PassiveSlot` / `AffixReroll` / `StatBoost` / `RefreshBoost` |
+| Price / PriceGrowthPerPurchase | 价格与每次购买后的加价 |
+| MaxPurchasesPerRun | 每局限购，0 表示不限；被动槽扩展固定为 1 |
+| StockWeight | 商品池抽取权重，必须 > 0 |
+| RequiresWeaponEquipped | 为 true 时副武器/道具栏为空则不得作为完全无效选项出现 |
+
+## 8. DT_RiskLine.csv → `FRiskLineRow`
+
+| 字段 | 说明 |
+| --- | --- |
+| RowName | 风险线 ID |
+| ArchetypeId | 归属流派，必须存在 |
+| MaxValue / WarningThreshold / FatalThreshold | 上限 / 警告 / 致命，需满足 0 < 警告 < 致命 ≤ 上限 |
+| MitigationShopItemId | 稳定出售的缓解品，必须存在于商店表且类别为 `RiskMitigation` |
+
+## 校验入口
+
+- 编辑器：蓝图调用 `URougeConfigValidator::ValidateAll`，`OutErrors` 输出全部错误。
+- 离线：`python3 Tools/validate_config.py`，提交前跑一次（规则与 C++ 版一致）。
+- 表头不一致会在离线校验第一步直接报错，用于防止结构体与 CSV 漂移。

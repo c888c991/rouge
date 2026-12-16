@@ -1,0 +1,309 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataTable.h"
+#include "RougeTypes.generated.h"
+
+/** 技能类型：主动 / 被动 */
+UENUM(BlueprintType)
+enum class ESkillType : uint8
+{
+	Active UMETA(DisplayName = "主动"),
+	Passive UMETA(DisplayName = "被动")
+};
+
+/** 改造/词条作用对象。None 表示不针对具体武器 */
+UENUM(BlueprintType)
+enum class EWeaponTarget : uint8
+{
+	None UMETA(DisplayName = "无"),
+	Pistol UMETA(DisplayName = "初始手枪"),
+	Knife UMETA(DisplayName = "小刀"),
+	Secondary UMETA(DisplayName = "副武器"),
+	Consumable UMETA(DisplayName = "道具栏")
+};
+
+/** 商店商品类别 */
+UENUM(BlueprintType)
+enum class EShopCategory : uint8
+{
+	RiskMitigation UMETA(DisplayName = "风险缓解品"),
+	RefreshTicket UMETA(DisplayName = "技能刷新券"),
+	PassiveSlot UMETA(DisplayName = "被动技能槽扩展"),
+	AffixReroll UMETA(DisplayName = "武器词条重塑"),
+	StatBoost UMETA(DisplayName = "基础数值提升"),
+	RefreshBoost UMETA(DisplayName = "刷新倾向增幅器")
+};
+
+/** 技能库三态 */
+UENUM(BlueprintType)
+enum class ESkillLibraryState : uint8
+{
+	NotFull UMETA(DisplayName = "未满"),
+	NearFull UMETA(DisplayName = "接近满"),
+	Full UMETA(DisplayName = "已满")
+};
+
+/** DT_Archetype：流派表 */
+USTRUCT(BlueprintType)
+struct FArchetypeRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FText DisplayName;
+
+	/** 通用流派只做独立统计，不参与开局六选一与主导权重 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool IsGeneric = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 SortOrder = 0;
+};
+
+/** DT_Skill：技能表 */
+USTRUCT(BlueprintType)
+struct FSkillRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FText DisplayName;
+
+	/** 对应 DT_Archetype 的 RowName */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName ArchetypeId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	ESkillType SkillType = ESkillType::Active;
+
+	/** 1—4 级；技能库计数 1级=1 … 4级=4 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MaxLevel = 4;
+
+	/** 是否为该流派的默认开局启动技能 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool IsStarter = false;
+
+	/** 是否可进入普通三选一的新解锁池；启动技能必须为 false */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool InNormalPool = true;
+
+	/** 是否开启致命风险线；启动技能必须为 false */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool GrantsLethalRisk = false;
+
+	/** 外援版（其他流派致命技能的非致命版本） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool IsExternalVersion = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	EWeaponTarget WeaponTarget = EWeaponTarget::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString Description;
+};
+
+/** DT_GrowthParams：成长/权重全局参数（单行） */
+USTRUCT(BlueprintType)
+struct FGrowthParamsRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 技能库默认上限（占格） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 LibraryCapDefault = 8;
+
+	/** 主动技能默认上限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 ActiveCapDefault = 3;
+
+	/** 全局硬上限，商店被动槽扩展也不得突破 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 LibraryCapHard = 11;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 ActiveCapHard = 4;
+
+	/** 2/3 号位基础权重：主导 / 通用 / 其他，总和为 1 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float BaseWeightDominant = 0.50f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float BaseWeightGeneric = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float BaseWeightOther = 0.25f;
+
+	/** 主导流派归一化封顶 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float DominantWeightCap = 0.70f;
+
+	/** 每 N 次升级至少出现 1 个主导流派专属技能 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 PityInterval = 3;
+
+	/** 每次升级免费刷新次数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 FreeRefreshCount = 1;
+
+	/** 刷新倾向增幅器：下一次刷新主导流派权重相对增幅 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float RefreshDominantBonus = 0.15f;
+};
+
+/** DT_DraftStateWeights：满库三态权重 */
+USTRUCT(BlueprintType)
+struct FDraftStateWeightRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 适用该行的剩余空格区间（含端点） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 SlotsFreeMin = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 SlotsFreeMax = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float NewUnlockWeight = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float UpgradeWeight = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ReplaceWeight = 0.f;
+
+	/** 该状态下三选一至少包含的升级选项数量 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MinUpgradeOptions = 0;
+};
+
+/** DT_Floor：5 层楼层配置 */
+USTRUCT(BlueprintType)
+struct FFloorRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FText DisplayName;
+
+	/** 普通层固定 3 波；Boss 层允许覆盖 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 WaveCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool IsBossFloor = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool HasShopAfterWaves = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool HasPreEvacuationShop = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool HasEvacuationPoint = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName EnemyPoolId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName LightingTheme;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName RiskCurveId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 GoldBase = 50;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName ShopPoolId;
+};
+
+/** DT_Wave：每层波次配置 */
+USTRUCT(BlueprintType)
+struct FWaveRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName FloorId;
+
+	/** 从 1 开始连续编号 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 WaveIndex = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 EnemyCount = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 EliteCount = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EliteChance = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName SpawnGroup;
+
+	/** 击杀掉金币概率 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float GoldDropChance = 0.f;
+};
+
+/** DT_ShopItem：楼梯间商店商品 */
+USTRUCT(BlueprintType)
+struct FShopItemRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	EShopCategory Category = EShopCategory::StatBoost;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 Price = 0;
+
+	/** 每次购买后的加价 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 PriceGrowthPerPurchase = 0;
+
+	/** 每局最多购买次数；0 表示不限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MaxPurchasesPerRun = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StockWeight = 1.f;
+
+	/** 副武器/道具栏为空时不得作为可选商品出现 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool RequiresWeaponEquipped = false;
+};
+
+/** DT_RiskLine：风险资源/致命线 */
+USTRUCT(BlueprintType)
+struct FRiskLineRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName ArchetypeId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MaxValue = 100.f;
+
+	/** 接近阈值：触发刻度脉冲、急促音效、屏幕边缘特效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WarningThreshold = 70.f;
+
+	/** 达到即死亡/失控/强制转换 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FatalThreshold = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName MitigationShopItemId;
+};
