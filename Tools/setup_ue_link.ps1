@@ -31,8 +31,6 @@ $BridgeUrl  = 'https://raw.githubusercontent.com/c888c991/rouge/trae/agent-7HyNW
 $CfUrl      = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe'
 $CacheDir   = Join-Path $env:LOCALAPPDATA 'ue-tools'
 $CfPath     = Join-Path $CacheDir 'cloudflared.exe'
-$TunnelOut  = Join-Path $CacheDir 'tunnel.out.log'
-$TunnelErr  = Join-Path $CacheDir 'tunnel.err.log'
 $LinkFile   = Join-Path $CacheDir 'link.txt'
 $BridgePath = ''
 
@@ -79,10 +77,29 @@ function Get-TunnelUrl($files) {
     foreach ($f in $files) {
         if (-not (Test-Path $f)) { continue }
         try {
-            $m = Select-String -Path $f -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' -AllMatches -ErrorAction Stop |
+            $m = Select-String -Path $f -Pattern 'https://[a-z0-9.\-]+\.(trycloudflare\.com|pinggy\.link|pinggy\.io|lhr\.life|localhost\.run)' -AllMatches -ErrorAction Stop |
                 Select-Object -Last 1
             if ($m) { return $m.Matches[0].Value }
         } catch { }
+    }
+    return ''
+}
+
+function Start-TunnelProc($exe, $argList, $tag) {
+    New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
+    $out = Join-Path $CacheDir "tunnel-$tag.log"
+    $err = "$out.err"
+    Remove-Item $out, $err -ErrorAction SilentlyContinue
+    $proc = Start-Process -FilePath $exe -ArgumentList $argList `
+        -RedirectStandardOutput $out -RedirectStandardError $err `
+        -WindowStyle Hidden -PassThru
+    Set-Content -Path (Join-Path $CacheDir 'tunnel.pid') -Value $proc.Id -Encoding ASCII
+    $deadline = (Get-Date).AddSeconds(45)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 2
+        $u = Get-TunnelUrl @($out, $err)
+        if ($u) { return $u }
+        if ($proc.HasExited) { break }
     }
     return ''
 }
@@ -241,6 +258,7 @@ if ($pythonOn) {
 # ---------------------------------------------------------------- 5 隧道
 Step 5 '启动公网隧道'
 $url = ''
+$via = ''
 if ($NoTunnel) {
     Warn '已跳过（-NoTunnel）'
 } else {
@@ -248,24 +266,44 @@ if ($NoTunnel) {
         Note "结束旧的 cloudflared 进程 pid=$($_.Id)"
         Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
     }
-    Remove-Item $TunnelOut, $TunnelErr -ErrorAction SilentlyContinue
-    Start-Process -FilePath $CfPath `
-        -ArgumentList @('tunnel', '--url', "http://127.0.0.1:$Port", '--no-autoupdate') `
-        -RedirectStandardOutput $TunnelOut -RedirectStandardError $TunnelErr `
-        -WindowStyle Hidden | Out-Null
 
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $deadline -and -not $url) {
-        Start-Sleep -Seconds 2
-        $url = Get-TunnelUrl @($TunnelErr, $TunnelOut)
+    for ($i = 1; $i -le 2 -and -not $url; $i++) {
+        $url = Start-TunnelProc $CfPath @('tunnel', '--url', "http://127.0.0.1:$Port", '--no-autoupdate') "cf$i"
+        if ($url) { $via = 'cloudflared'; break }
+        Note "cloudflared 第 $i 次没拿到地址，日志末尾："
+        $errFile = Join-Path $CacheDir "tunnel-cf$i.log.err"
+        if (Test-Path $errFile) { Get-Content $errFile -Tail 4 | ForEach-Object { Note $_ } }
+        Start-Sleep -Seconds 5
     }
+
+    if (-not $url) {
+        Warn 'cloudflared 没起来（429 限流是最常见原因），改用 SSH 隧道'
+        $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
+        if (-not $ssh) { $ssh = Get-Command ssh -ErrorAction SilentlyContinue }
+        if (-not $ssh) {
+            Fail '找不到 ssh.exe，无法建立 SSH 隧道'
+            Note '可在 PowerShell（管理员）里装: Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0'
+        } else {
+            $kh = Join-Path $CacheDir 'known_hosts'
+            $opts = @('-o', 'StrictHostKeyChecking=no', '-o', "UserKnownHostsFile=$kh", '-o', 'ServerAliveInterval=30')
+            $url = Start-TunnelProc $ssh.Source (@('-p', '443', "-R0:localhost:$Port") + $opts + @('a.pinggy.io')) 'pinggy'
+            if ($url) {
+                $via = 'pinggy'
+            } else {
+                Note 'pinggy 未成功，试 localhost.run'
+                $url = Start-TunnelProc $ssh.Source (@('-R', "80:localhost:$Port") + $opts + @('nokey@localhost.run')) 'lhr'
+                if ($url) { $via = 'localhost.run' }
+            }
+            if (-not $url) {
+                Fail '三种隧道都没成功'
+                Note "日志在: $CacheDir\tunnel-*.log"
+            }
+        }
+    }
+
     if ($url) {
-        Ok "隧道已建立: $url"
-        Note "隧道日志: $TunnelErr"
-    } else {
-        Fail '60 秒内没拿到隧道地址，日志末尾：'
-        if (Test-Path $TunnelErr) { Get-Content $TunnelErr -Tail 15 }
-        Note "可直接手动运行: & `"$CfPath`" tunnel --url http://127.0.0.1:$Port"
+        Ok "隧道已建立（$via）: $url"
+        Note "隧道日志: $CacheDir\tunnel-*.log"
     }
 }
 
@@ -336,7 +374,7 @@ if ($finalUrl) {
         Ok "公网链路可用: $finalUrl"
     } catch {
         Fail "隧道已建立但外部自检失败: $($_.Exception.Message)"
-        Note "把隧道日志末尾发我看: $TunnelErr"
+        Note "把隧道日志发我看: $CacheDir\tunnel-*.log"
         $finalUrl = ''
     }
 }
