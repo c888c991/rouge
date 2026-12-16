@@ -90,7 +90,16 @@ function Get-TunnelUrl($files) {
 function Test-Bridge($token) {
     try {
         return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" `
-            -Headers @{ 'X-Bridge-Token' = $token } -TimeoutSec 10
+            -Headers @{ 'X-Bridge-Token' = $token } -TimeoutSec 20
+    } catch {
+        return $null
+    }
+}
+
+function Test-BridgePing($token) {
+    try {
+        return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/ping" `
+            -Headers @{ 'X-Bridge-Token' = $token } -TimeoutSec 5
     } catch {
         return $null
     }
@@ -288,9 +297,9 @@ $lastHint = Get-Date
 while ((Get-Date) -lt $deadline) {
     if (-not $log) { $log = Get-LatestLog $projectFile }
     $candidate = Get-TokenFromLog $log.FullName
-    if ($candidate) {
-        $health = Test-Bridge $candidate
-        if ($health) { $token = $candidate; $healthOk = $health; break }
+    if ($candidate -and (Test-BridgePing $candidate)) {
+        $token = $candidate
+        break
     }
     if (((Get-Date) - $lastHint).TotalSeconds -ge 30) {
         Note '还在等...（如果一直没反应，检查第 4 步的 Python 是否真的启用）'
@@ -300,15 +309,23 @@ while ((Get-Date) -lt $deadline) {
 }
 
 if (-not $token) {
-    Fail '超时：没在编辑器日志里找到 token，也没连上 /health'
-    Note "自查: 在 PowerShell 里跑  curl.exe http://127.0.0.1:$Port/health"
+    Fail '超时：没在编辑器日志里找到 token，也没连上桥'
+    Note "自查: 在 PowerShell 里跑  curl.exe http://127.0.0.1:$Port/ping"
     Note '若报 connection refused，说明 py 命令没成功执行（Python 插件未启用 / 命令敲错）'
     exit 1
 }
-Ok "桥已连通（game_thread=$($healthOk.game_thread)）"
-if ($healthOk.project_file) { Ok "工程: $($healthOk.project_file)" }
-if ($healthOk.engine_version) { Ok "引擎: $($healthOk.engine_version)" }
-if (-not $healthOk.in_editor) { Warn '桥不在编辑器进程内（in_editor=false），实际使用时应由编辑器的 py 命令启动' }
+
+Ok '桥已连通（/ping）'
+$healthOk = Test-Bridge $token
+if (-not $healthOk) {
+    Warn '/health 没返回结果，桥在跑但游戏线程接口异常'
+    Note '把编辑器 Output Log 里 LogPython 开头的报错发我'
+} else {
+    if ($healthOk.game_thread -eq $false) { Warn '桥没有注册到游戏线程，unreal API 会报 "outside the main game thread"' }
+    if ($healthOk.project_file) { Ok "工程: $($healthOk.project_file)" }
+    if ($healthOk.engine_version) { Ok "引擎: $($healthOk.engine_version)" }
+    if (-not $healthOk.in_editor) { Warn '桥不在编辑器进程内（in_editor=false），实际使用时应由编辑器的 py 命令启动' }
+}
 
 # ---------------------------------------------------------------- 7 验证
 Step 7 '端到端验证'
