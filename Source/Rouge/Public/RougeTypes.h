@@ -281,6 +281,93 @@ struct FShopItemRow : public FTableRowBase
 	bool RequiresWeaponEquipped = false;
 };
 
+/**
+ * DT_GreyboxTuning：灰盒阶段占位调参表（单行，RowName=Default）
+ * 只放正式 8 张表里没有的数值。长度单位一律厘米。
+ * 全部为「占位待策划确认」。
+ */
+USTRUCT(BlueprintType)
+struct FGreyboxTuningRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 主战区 X 向长度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MainAreaSizeX = 1600.f;
+
+	/** 主战区 Y 向宽度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MainAreaSizeY = 1200.f;
+
+	/** 墙高（层高） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WallHeight = 400.f;
+
+	/** 墙厚 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WallThickness = 20.f;
+
+	/** 准备区边长（正方形） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PrepZoneSize = 400.f;
+
+	/** 商店区边长（正方形） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ShopZoneSize = 500.f;
+
+	/** 商店区入口净宽 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ShopDoorWidth = 150.f;
+
+	/** 准备区通往主战区的入口净宽 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EntryDoorWidth = 200.f;
+
+	/** 半身矮掩体高度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float CoverLowHeight = 110.f;
+
+	/** 全高掩体高度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float CoverHighHeight = 280.f;
+
+	/** 主通道最小净宽 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MinMainAisleWidth = 200.f;
+
+	/** 楼梯台阶数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 StairStepCount = 16;
+
+	/** 单级台阶高度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StairStepRise = 20.f;
+
+	/** 单级台阶进深 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StairStepRun = 25.f;
+
+	/** 楼梯宽度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StairWidth = 200.f;
+
+	/** 玩家行走速度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PlayerWalkSpeed = 600.f;
+
+	/** 玩家跳跃初速度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PlayerJumpZVelocity = 420.f;
+
+	/** 鼠标灵敏度倍率 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MouseSensitivity = 1.0f;
+
+	/** 屏幕占位提示文字停留秒数（上楼触发区提示等） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float HintDuration = 8.f;
+};
+
 /** DT_RiskLine：风险资源/致命线 */
 USTRUCT(BlueprintType)
 struct FRiskLineRow : public FTableRowBase

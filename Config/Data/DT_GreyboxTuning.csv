@@ -1,0 +1,2 @@
+﻿RowName,MainAreaSizeX,MainAreaSizeY,WallHeight,WallThickness,PrepZoneSize,ShopZoneSize,ShopDoorWidth,EntryDoorWidth,CoverLowHeight,CoverHighHeight,MinMainAisleWidth,StairStepCount,StairStepRise,StairStepRun,StairWidth,PlayerWalkSpeed,PlayerJumpZVelocity,MouseSensitivity,HintDuration
+Default,1600,1200,400,20,400,500,150,200,110,280,200,16,20,25,200,600,420,1.0,8.0

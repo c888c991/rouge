@@ -115,6 +115,28 @@
 | MaxValue / WarningThreshold / FatalThreshold | 上限 / 警告 / 致命，需满足 0 < 警告 < 致命 ≤ 上限 |
 | MitigationShopItemId | 稳定出售的缓解品，必须存在于商店表且类别为 `RiskMitigation` |
 
+## 9. DT_GreyboxTuning.csv → `FGreyboxTuningRow`（单行，RowName=`Default`）
+
+灰盒阶段的**占位调参表**：只放正式 8 张表里没有的数值。长度单位一律**厘米**。
+全部为「占位待策划确认」，后续阶段会继续扩充字段。
+
+| 字段 | 占位值 | 说明 |
+| --- | --- | --- |
+| MainAreaSizeX / MainAreaSizeY | 1600 / 1200 | 主战区 X 向长度 / Y 向宽度 |
+| WallHeight / WallThickness | 400 / 20 | 墙高（层高）/ 墙厚 |
+| PrepZoneSize | 400 | 准备区边长（正方形） |
+| ShopZoneSize | 500 | 商店区边长（正方形） |
+| ShopDoorWidth | 150 | 商店区入口净宽 |
+| EntryDoorWidth | 200 | 准备区通往主战区的入口净宽 |
+| CoverLowHeight / CoverHighHeight | 110 / 280 | 半身矮掩体 / 全高掩体高度 |
+| MinMainAisleWidth | 200 | 主通道最小净宽 |
+| StairStepCount / StairStepRise / StairStepRun | 16 / 20 / 25 | 楼梯台阶数 / 单级高 / 单级进深 |
+| StairWidth | 200 | 楼梯宽度 |
+| PlayerWalkSpeed / PlayerJumpZVelocity / MouseSensitivity | 600 / 420 / 1.0 | 玩家移速 / 跳跃初速 / 鼠标灵敏度倍率 |
+| HintDuration | 8.0 | 屏幕占位提示文字停留秒数（上楼触发区提示等） |
+
+规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度。
+
 ## 校验入口
 
 - 编辑器：蓝图调用 `URougeConfigValidator::ValidateAll`，`OutErrors` 输出全部错误。

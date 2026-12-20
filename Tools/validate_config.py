@@ -45,6 +45,13 @@ EXPECTED_COLUMNS = {
         "RowName", "DisplayName", "ArchetypeId", "MaxValue",
         "WarningThreshold", "FatalThreshold", "MitigationShopItemId",
     ],
+    "DT_GreyboxTuning.csv": [
+        "RowName", "MainAreaSizeX", "MainAreaSizeY", "WallHeight", "WallThickness",
+        "PrepZoneSize", "ShopZoneSize", "ShopDoorWidth", "EntryDoorWidth",
+        "CoverLowHeight", "CoverHighHeight", "MinMainAisleWidth",
+        "StairStepCount", "StairStepRise", "StairStepRun", "StairWidth",
+        "PlayerWalkSpeed", "PlayerJumpZVelocity", "MouseSensitivity", "HintDuration",
+    ],
 }
 
 ENUMS = {
@@ -318,6 +325,36 @@ def check_risk(rows, generic, non_generic, shop):
             err(f"风险线 {name} 的缓解品 {mitigation} 类别不是 RiskMitigation")
 
 
+def check_greybox_tuning(rows):
+    """灰盒占位调参表：必须单行 Default，长度类字段为正，台阶数 >= 1。"""
+    if len(rows) != 1:
+        err(f"DT_GreyboxTuning 必须恰好 1 行，当前 {len(rows)}")
+        return
+    row = rows[0]
+    name = row["RowName"].strip()
+    if name != "Default":
+        err(f"DT_GreyboxTuning 的 RowName 必须是 Default，当前 {name}")
+    positive_float = [
+        "MainAreaSizeX", "MainAreaSizeY", "WallHeight", "WallThickness",
+        "PrepZoneSize", "ShopZoneSize", "ShopDoorWidth", "EntryDoorWidth",
+        "CoverLowHeight", "CoverHighHeight", "MinMainAisleWidth",
+        "StairStepRise", "StairStepRun", "StairWidth",
+        "PlayerWalkSpeed", "PlayerJumpZVelocity", "MouseSensitivity", "HintDuration",
+    ]
+    for column in positive_float:
+        value = as_float(row[column], "DT_GreyboxTuning", name, column)
+        if value <= 0:
+            err(f"DT_GreyboxTuning.{column}={value}，必须大于 0")
+    steps = as_int(row["StairStepCount"], "DT_GreyboxTuning", name, "StairStepCount")
+    if steps < 1:
+        err(f"DT_GreyboxTuning.StairStepCount={steps}，必须 >= 1")
+
+    low = as_float(row["CoverLowHeight"], "DT_GreyboxTuning", name, "CoverLowHeight")
+    high = as_float(row["CoverHighHeight"], "DT_GreyboxTuning", name, "CoverHighHeight")
+    if low >= high:
+        err("矮掩体高度必须小于全高掩体高度")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", default="Config/Data")
@@ -350,6 +387,7 @@ def main():
     check_floor(tables["DT_Floor.csv"], tables["DT_Wave.csv"])
     shop = check_shop(tables["DT_ShopItem.csv"])
     check_risk(tables["DT_RiskLine.csv"], generic, non_generic, shop)
+    check_greybox_tuning(tables["DT_GreyboxTuning.csv"])
 
     if errors:
         for message in errors:
