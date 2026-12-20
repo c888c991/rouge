@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "RougeGameMode.h"
 #include "RougeTuningLibrary.h"
 
 AGreyboxCharacter::AGreyboxCharacter()
@@ -111,4 +112,24 @@ void AGreyboxCharacter::Tick(float DeltaSeconds)
 	{
 		StopJumping();
 	}
+
+	// M2：左键射击（是否允许开火、射击间隔、射线命中都在 ARougeGameMode 内判定）
+	if (PC->IsInputKeyDown(EKeys::LeftMouseButton) && FirstPersonCamera)
+	{
+		if (ARougeGameMode* RougeGM = Cast<ARougeGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr))
+		{
+			RougeGM->TryPlayerFire(FirstPersonCamera->GetComponentLocation(), FirstPersonCamera->GetForwardVector());
+		}
+	}
+
+	// M2：Tab 开关技能库列表（边沿触发：按下瞬间切换一次，按住不连翻）
+	const bool bTabDown = PC->IsInputKeyDown(EKeys::Tab);
+	if (bTabDown && !bTabWasDown)
+	{
+		if (ARougeGameMode* RougeGM = Cast<ARougeGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr))
+		{
+			RougeGM->ToggleLibraryPanel();
+		}
+	}
+	bTabWasDown = bTabDown;
 }

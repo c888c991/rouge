@@ -134,8 +134,21 @@
 | StairWidth | 200 | 楼梯宽度 |
 | PlayerWalkSpeed / PlayerJumpZVelocity / MouseSensitivity | 600 / 420 / 1.0 | 玩家移速 / 跳跃初速 / 鼠标灵敏度倍率 |
 | HintDuration | 8.0 | 屏幕占位提示文字停留秒数（上楼触发区提示等） |
+| PlayerMaxHP | 100 | 玩家生命上限（M2 占位） |
+| PistolDamage / PistolFireInterval / PistolRange | 25 / 0.25 / 3000 | 占位手枪单发伤害 / 射击间隔（秒）/ 射程（厘米）（M2） |
+| StatBoostPistolDamagePct | 0.05 | 商店「基础数值提升」每次购买：手枪伤害 +5%（加算，M2 占位效果） |
+| XpPerKill | 20 | 击杀 1 只敌人获得的经验（M2 占位） |
+| XpLevelBase / XpLevelGrowth | 60 / 20 | 1→2 级所需经验 / 每升 1 级所需经验增量（M2 占位经验曲线） |
+| EnemyMaxHP / EnemyMoveSpeed | 50 / 220 | 占位敌人生命 / 移速（厘米/秒）（M2） |
+| EnemyContactDamage / EnemyAttackInterval / EnemyAttackRange | 8 / 1.0 / 120 | 接触伤害 / 攻击间隔（秒）/ 攻击距离（厘米，中心水平距离）（M2） |
+| EnemySpawnInterval | 0.4 | 同一波相邻两只敌人的出生间隔（秒）（M2） |
+| EnemyCapsuleRadius / EnemyCapsuleHalfHeight | 35 / 90 | 占位敌人胶囊半径 / 半高（厘米）（M2） |
+| EnemySpawnScatter | 70 | 敌人在刷怪点周围的随机散布半径（厘米）（M2） |
+| EnemyGoldDropAmount | 5 | `GoldDropChance` 判定成功时掉落金币数（M2） |
+| WaveIntermission | 2.0 | 波次间隔（清空一波到下一波开始，秒）（M2） |
+| ShopStockCount / ShopLockCount | 5 / 1 | 每次进店展示商品件数 / 同时可锁定件数（M2） |
 
-规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度。
+规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；`EnemySpawnScatter ≥ 0`；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度；`ShopStockCount` / `ShopLockCount` ≥ 1。
 
 ## 校验入口
 

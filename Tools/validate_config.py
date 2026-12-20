@@ -51,6 +51,12 @@ EXPECTED_COLUMNS = {
         "CoverLowHeight", "CoverHighHeight", "MinMainAisleWidth",
         "StairStepCount", "StairStepRise", "StairStepRun", "StairWidth",
         "PlayerWalkSpeed", "PlayerJumpZVelocity", "MouseSensitivity", "HintDuration",
+        "PlayerMaxHP", "PistolDamage", "PistolFireInterval", "PistolRange",
+        "StatBoostPistolDamagePct", "XpPerKill", "XpLevelBase", "XpLevelGrowth",
+        "EnemyMaxHP", "EnemyMoveSpeed", "EnemyContactDamage", "EnemyAttackInterval",
+        "EnemyAttackRange", "EnemySpawnInterval", "EnemyCapsuleRadius",
+        "EnemyCapsuleHalfHeight", "EnemySpawnScatter", "EnemyGoldDropAmount",
+        "WaveIntermission", "ShopStockCount", "ShopLockCount",
     ],
 }
 
@@ -340,14 +346,29 @@ def check_greybox_tuning(rows):
         "CoverLowHeight", "CoverHighHeight", "MinMainAisleWidth",
         "StairStepRise", "StairStepRun", "StairWidth",
         "PlayerWalkSpeed", "PlayerJumpZVelocity", "MouseSensitivity", "HintDuration",
+        # M2 新增占位玩法数值
+        "PlayerMaxHP", "PistolDamage", "PistolFireInterval", "PistolRange",
+        "StatBoostPistolDamagePct", "XpPerKill", "XpLevelBase", "XpLevelGrowth",
+        "EnemyMaxHP", "EnemyMoveSpeed", "EnemyContactDamage", "EnemyAttackInterval",
+        "EnemyAttackRange", "EnemySpawnInterval", "EnemyCapsuleRadius",
+        "EnemyCapsuleHalfHeight", "EnemyGoldDropAmount", "WaveIntermission",
     ]
     for column in positive_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)
         if value <= 0:
             err(f"DT_GreyboxTuning.{column}={value}，必须大于 0")
+    non_negative_float = ["EnemySpawnScatter"]
+    for column in non_negative_float:
+        value = as_float(row[column], "DT_GreyboxTuning", name, column)
+        if value < 0:
+            err(f"DT_GreyboxTuning.{column}={value}，不能为负")
     steps = as_int(row["StairStepCount"], "DT_GreyboxTuning", name, "StairStepCount")
     if steps < 1:
         err(f"DT_GreyboxTuning.StairStepCount={steps}，必须 >= 1")
+    for column in ["ShopStockCount", "ShopLockCount"]:
+        value = as_int(row[column], "DT_GreyboxTuning", name, column)
+        if value < 1:
+            err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
 
     low = as_float(row["CoverLowHeight"], "DT_GreyboxTuning", name, "CoverLowHeight")
     high = as_float(row["CoverHighHeight"], "DT_GreyboxTuning", name, "CoverHighHeight")

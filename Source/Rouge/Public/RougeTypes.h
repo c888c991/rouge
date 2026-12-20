@@ -366,6 +366,92 @@ struct FGreyboxTuningRow : public FTableRowBase
 	/** 屏幕占位提示文字停留秒数（上楼触发区提示等） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float HintDuration = 8.f;
+
+	// ---------- 以下为 M2 新增：占位玩法数值（全部「占位待策划确认」） ----------
+
+	/** 玩家生命上限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PlayerMaxHP = 100.f;
+
+	/** 占位手枪单发伤害 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PistolDamage = 25.f;
+
+	/** 占位手枪射击间隔（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PistolFireInterval = 0.25f;
+
+	/** 占位手枪射程（厘米） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PistolRange = 3000.f;
+
+	/** 商店「基础数值提升」每次购买：手枪伤害 +该比例（加算；M2 占位效果） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StatBoostPistolDamagePct = 0.05f;
+
+	/** 击杀 1 只敌人获得的经验 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float XpPerKill = 20.f;
+
+	/** 1 级升 2 级所需经验 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float XpLevelBase = 60.f;
+
+	/** 每升 1 级，升级所需经验的增量 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float XpLevelGrowth = 20.f;
+
+	/** 占位敌人生命 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyMaxHP = 50.f;
+
+	/** 占位敌人移动速度（厘米/秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyMoveSpeed = 220.f;
+
+	/** 占位敌人接触伤害（每次攻击） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyContactDamage = 8.f;
+
+	/** 占位敌人攻击间隔（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyAttackInterval = 1.f;
+
+	/** 占位敌人攻击距离（厘米，与玩家中心水平距离） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyAttackRange = 120.f;
+
+	/** 同一波相邻两只敌人的出生间隔（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemySpawnInterval = 0.4f;
+
+	/** 占位敌人胶囊半径（厘米） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyCapsuleRadius = 35.f;
+
+	/** 占位敌人胶囊半高（厘米） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyCapsuleHalfHeight = 90.f;
+
+	/** 敌人在刷怪点周围的随机散布半径（厘米） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemySpawnScatter = 70.f;
+
+	/** 击杀掉落判定成功时给的金币 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyGoldDropAmount = 5.f;
+
+	/** 波次之间、以及清完一波到下一波开始的间隔（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WaveIntermission = 2.f;
+
+	/** 商店每次进店展示的商品件数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 ShopStockCount = 5;
+
+	/** 商店同时可锁定的商品件数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 ShopLockCount = 1;
 };
 
 /** DT_RiskLine：风险资源/致命线 */

@@ -1,0 +1,257 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Math/RandomStream.h"
+#include "RougeTypes.h"
+
+/**
+ * 《余烬回路》M2 规则核心（纯 C++，不依赖世界/界面，可脱离界面做自动化测试）。
+ *
+ * 规则数值来源：
+ *  - 8 张正式配置表（DT_Archetype / DT_Skill / DT_GrowthParams / DT_DraftStateWeights /
+ *    DT_Floor / DT_Wave / DT_ShopItem / DT_RiskLine）——由 FRougeCore 从编辑器导入的 DataTable 资产读取；
+ *  - 表里没有的占位数值（经验曲线、血量、伤害、移速、射速、商品件数等）——DT_GreyboxTuning（同样由 FRougeCore 读取）。
+ * 本文件内不写死任何与表重复的规则数值。
+ */
+
+/** 三选一候选类别 */
+enum class ERougeDraftCategory : uint8
+{
+	NewUnlock, // 新技能，1 级进库
+	Upgrade,   // 已有技能 +1 级
+	Replace    // 新技能 1 级进库，需先指定丢弃一个已有技能
+};
+
+/** 技能库中的一条已有技能（占格 = Level） */
+struct FRougeOwnedSkill
+{
+	FName SkillId;
+	int32 Level = 1;
+};
+
+/** 三选一候选 */
+struct FRougeDraftCandidate
+{
+	FName SkillId;
+	ERougeDraftCategory Category = ERougeDraftCategory::NewUnlock;
+	/** 仅 Upgrade 有效：当前等级 */
+	int32 FromLevel = 0;
+	/** 选中后的等级（Upgrade = FromLevel + 1；新技能/替换 = 1） */
+	int32 ToLevel = 1;
+};
+
+/** 当前进行中的三选一 */
+struct FRougeDraft
+{
+	bool bActive = false;
+	ESkillLibraryState State = ESkillLibraryState::NotFull;
+	int32 FreeSlots = 0;
+	TArray<FRougeDraftCandidate> Candidates;
+	/** 本次三选一剩余刷新次数（每次升级免费刷新次数 + 刷新券累计） */
+	int32 RefreshesLeft = 0;
+};
+
+/** 2/3 号位流派桶权重（归一化后合计为 1；无可用候选的桶为 0） */
+struct FRougeSlotWeights
+{
+	float Dominant = 0.f;
+	float Generic = 0.f;
+	float Other = 0.f;
+
+	float Sum() const { return Dominant + Generic + Other; }
+};
+
+/** 全量只读配置（从 DataTable 资产加载） */
+class ROUGE_API FRougeCore
+{
+public:
+	// ---- 8 张正式表 ----
+	TMap<FName, FArchetypeRow> Archetypes;
+	TArray<FName> ArchetypeOrder; // 按 SortOrder 升序
+	TMap<FName, FSkillRow> Skills;
+	TArray<FName> SkillOrder; // 按 RowName 字典序（稳定）
+	FGrowthParamsRow Growth;
+	TArray<FDraftStateWeightRow> DraftStates; // 按 SlotsFreeMin 升序
+	TMap<FName, FFloorRow> Floors;
+	TArray<FName> FloorOrder; // 按 RowName 升序（F01..F05）
+	TMap<FName, FWaveRow> Waves;
+	TMap<FName, FShopItemRow> ShopItems;
+	TArray<FName> ShopItemOrder; // 按 RowName 字典序（稳定）
+
+	// ---- 灰盒占位调参表 ----
+	FGreyboxTuningRow Tuning;
+
+	bool bValid = false;
+	TArray<FString> LoadErrors;
+
+	static const TCHAR* ArchetypeTablePath;
+	static const TCHAR* SkillTablePath;
+	static const TCHAR* GrowthTablePath;
+	static const TCHAR* DraftStateTablePath;
+	static const TCHAR* FloorTablePath;
+	static const TCHAR* WaveTablePath;
+	static const TCHAR* ShopItemTablePath;
+	static const TCHAR* RiskLineTablePath;
+	static const TCHAR* TuningTablePath;
+
+	/** 从 /Game/Data/DT_*.DT_* 资产加载全部正式表 + 灰盒调参表 */
+	static FRougeCore LoadFromProjectTables();
+
+	bool IsGenericArchetype(FName ArchetypeId) const;
+	const FArchetypeRow* FindArchetype(FName ArchetypeId) const;
+	const FSkillRow* FindSkill(FName SkillId) const;
+	const FFloorRow* FindFloor(FName FloorId) const;
+	const FWaveRow* FindWave(FName FloorId, int32 WaveIndex) const;
+	FName GetFloorIdByIndex(int32 Index) const;
+
+	FString GetSkillDisplayName(FName SkillId) const;
+	FString GetArchetypeDisplayName(FName ArchetypeId) const;
+	FString GetShopItemDisplayName(FName ItemId) const;
+	FString GetFloorDisplayName(FName FloorId) const;
+};
+
+/**
+ * 一局（本局内持久）的规则状态。
+ * 负责：六选一、技能库占格/上限、主导流派、三选一候选生成与结算、刷新、保底计数、
+ * 经验升级队列、金币、楼层推进、商店货架/锁定/购买/涨价/限购。
+ */
+class ROUGE_API FRougeRun
+{
+public:
+	const FRougeCore* Core = nullptr;
+	FRandomStream Rng;
+
+	// ---- 本局持久状态 ----
+	FName StarterSkill;
+	FName StarterArchetype;
+	TArray<FRougeOwnedSkill> Library;
+	int32 LibraryCap = 8;
+	int32 ActiveCap = 3;
+	int32 FloorIndex = 0;
+	int32 WaveIndex = 1;
+	int32 Level = 1;
+	int32 XP = 0;
+	int32 Gold = 0;
+	/** 待处理（排队）的升级三选一次数：多次升级逐个弹 */
+	int32 PendingLevelUps = 0;
+	/** 保底计数：每次升级 +1，刷新不重置（M2 只累计与展示；强制保底逻辑 M3 接入） */
+	int32 PityCounter = 0;
+	/** 已购买的「基础数值提升」次数（M2 占位效果：手枪伤害 +StatBoostPistolDamagePct/次） */
+	int32 StatBoostCount = 0;
+	/** 已购买、待下一次升级三选一附加的额外刷新次数（技能刷新券） */
+	int32 PendingBonusRefreshes = 0;
+	int32 PlayerHP = 100;
+
+	FRougeDraft Draft;
+
+	// ---- 商店 ----
+	TArray<FName> ShopStock;
+	/** 当前锁定的商品（同时仅 1 件；下次进店保留） */
+	FName LockedShopItem;
+	/** 本局各商品已购买次数（价格与限购跨进店累计） */
+	TMap<FName, int32> ShopPurchases;
+	/** 「确认上楼」二次确认状态 */
+	bool bAscendConfirmPending = false;
+
+	void Init(const FRougeCore* InCore, int32 Seed);
+
+	// ---- 开局六选一 ----
+	/** 6 个启动技能（非通用流派各恰好 1 个），按流派 SortOrder 排序 */
+	TArray<FName> GetStarterCandidates() const;
+	bool SelectStarter(FName SkillId, FString* OutError = nullptr);
+
+	// ---- 技能库查询 ----
+	int32 GetSlotsUsed() const;
+	int32 GetActiveCount() const;
+	/** 剩余空格 = max(0, LibraryCap - 已用占格) */
+	int32 GetFreeSlots() const;
+	const FRougeOwnedSkill* FindOwned(FName SkillId) const;
+	int32 GetSkillLevel(FName SkillId) const;
+	bool IsSkillOwned(FName SkillId) const;
+	bool IsSkillActiveType(FName SkillId) const;
+	/** 主导流派 = 非通用流派占格数最多者；并列取初始六选一流派，再并列取 SortOrder 更小者 */
+	FName GetDominantArchetype() const;
+	ESkillLibraryState GetLibraryState(int32* OutFreeSlots = nullptr) const;
+	const FDraftStateWeightRow* FindStateRow(int32 FreeSlots) const;
+
+	// ---- 2/3 号位流派桶权重 ----
+	/**
+	 * 归一化：不可用桶置 0 → 归一化到合计 1 → 主导权重超过 DominantWeightCap 时封顶，
+	 * 其余桶按原比例分摊剩余权重（封顶仅在存在其他可用桶时生效）。
+	 * DominantRelativeBonus：M3 刷新倾向增幅器用（主导基础权重 ×(1+bonus)），M2 传 0。
+	 */
+	FRougeSlotWeights ComputeSlotWeights(bool bHasDominant, bool bHasGeneric, bool bHasOther, float DominantRelativeBonus = 0.f) const;
+
+	// ---- 三选一 ----
+	/** 打开一次升级三选一：消耗 1 个 PendingLevelUps，保底计数 +1，刷新次数 = FreeRefreshCount + 刷新券累计 */
+	bool OpenDraft();
+	/** 刷新候选：重新抽 3 个；保底计数不变 */
+	bool RefreshDraft();
+	/** 若候选为「替换」：可丢弃的已有技能列表（丢弃后不破占格/主动/硬上限） */
+	TArray<FName> GetValidDiscardOptions(FName NewSkillId) const;
+	/**
+	 * 选中候选并结算。替换类候选必须传 DiscardSkillId（旧技能完全移除、不返还等级/占格；
+	 * 新技能 1 级进库）。成功后 Draft.bActive = false。
+	 */
+	bool ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId = NAME_None, FString* OutError = nullptr);
+	/** 候选为空时跳过本次升级（兜底） */
+	bool SkipEmptyDraft();
+	/** 重新生成候选（供 OpenDraft / RefreshDraft 调用） */
+	void GenerateDraftCandidates();
+
+	// ---- 经验与等级 ----
+	int32 GetXPToNextLevel() const;
+	/** 加经验；溢出保留并可能连升多级（每次升级记入 PendingLevelUps 排队） */
+	void AddXP(int32 Amount);
+
+	// ---- 金币与战斗 ----
+	void AddGold(int32 Amount);
+	bool SpendGold(int32 Amount);
+	/** 手枪实际伤害 = round(PistolDamage × (1 + StatBoostPistolDamagePct × StatBoostCount)) */
+	int32 GetPistolDamage() const;
+	int32 GetPlayerMaxHP() const;
+	void TakePlayerDamage(int32 Amount);
+	bool IsPlayerDead() const;
+
+	// ---- 楼层与波次 ----
+	FName GetFloorId() const;
+	const FFloorRow* GetFloorRow() const;
+	int32 GetWaveCount() const;
+	const FWaveRow* GetWaveRow() const;
+	const FWaveRow* FindWaveRow(int32 InWaveIndex) const;
+	/** 确认上楼：切到下一层（复用灰盒场地），波次重置为 1，清空商店货架与锁定 */
+	bool AscendFloor(FString* OutError = nullptr);
+	/** 调试用：直接跳到指定楼层（0 起） */
+	bool JumpToFloorIndex(int32 InFloorIndex, FString* OutError = nullptr);
+
+	// ---- 商店 ----
+	/** M2 生效类别：仅 RefreshTicket 与 StatBoost；其余类别显示「下一阶段开放」不可买 */
+	static bool IsCategoryEnabledInM2(EShopCategory Category);
+	/** RequiresWeaponEquipped 判定（M2 占位：仅初始手枪已装备，小刀栏位为空） */
+	bool HasWeaponForShopItem(FName ItemId) const;
+	/** 是否可作为货架候选：存在、满足武器要求、未达限购 */
+	bool CanItemAppearInStock(FName ItemId) const;
+	int32 GetItemPrice(FName ItemId) const;
+	int32 GetItemPurchaseCount(FName ItemId) const;
+	int32 GetItemPurchaseLimit(FName ItemId) const;
+	bool IsItemSoldOut(FName ItemId) const;
+	/** 是否可购买；不可买时 OutReason 给出原因（下一阶段开放 / 金币不足 / 已达限购…） */
+	bool CanBuyItem(FName ItemId, FString* OutReason = nullptr) const;
+	/** 进店：保留锁定商品 + 按 StockWeight 加权不放回抽满 ShopStockCount 件 */
+	void OpenShop();
+	bool BuyItem(FName ItemId, FString* OutReason = nullptr);
+	/** 锁定/解锁/转移锁定（同时只锁 1 件） */
+	bool ToggleShopLock(FName ItemId, FString* OutReason = nullptr);
+	/** 离店：未锁定商品作废（清空货架），锁定商品保留到下次进店 */
+	void CloseShop();
+	bool IsItemLocked(FName ItemId) const;
+
+private:
+	bool CanAddNewSkillNow(const FSkillRow& Skill) const;
+	bool CanUpgradeNow() const;
+	bool CanReplaceWith(FName NewSkillId, FName DiscardSkillId) const;
+	bool HasValidDiscardOption(FName NewSkillId) const;
+	TArray<FName> CollectPool(ERougeDraftCategory Category, int32 Bucket, const TArray<FName>& Exclude, FName DominantArchetype, int32 FreeSlots) const;
+	int32 PickIndexWeighted(const TArray<float>& Weights);
+	FRougeOwnedSkill* FindOwnedMutable(FName SkillId);
+};
