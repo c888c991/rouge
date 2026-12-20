@@ -32,3 +32,9 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+ue-mcp.local.yml
+.ue-mcp/sources/
+
+# UE-MCP 桥接插件（由 `npx ue-mcp init` 自动铺入，约 17 MB / 670+ 个文件，不入库；
+# 克隆后按 README「本机 MCP 连接方法」重新 init 即可重建，编译产物同理不入库）
+Plugins/UE_MCP_Bridge/

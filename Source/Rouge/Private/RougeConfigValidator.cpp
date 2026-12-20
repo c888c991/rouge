@@ -360,9 +360,13 @@ bool URougeConfigValidator::ValidateFloors(const UDataTable* FloorTable, const U
 			{
 				continue;
 			}
-			if (!SeenWaveIndex.Add(WaveRow->WaveIndex))
+			if (SeenWaveIndex.Contains(WaveRow->WaveIndex))
 			{
 				AddError(OutErrors, FString::Printf(TEXT("楼层 %s 的 WaveIndex=%d 重复"), *FloorName.ToString(), WaveRow->WaveIndex));
+			}
+			else
+			{
+				SeenWaveIndex.Add(WaveRow->WaveIndex);
 			}
 			if (WaveRow->WaveIndex < 1 || WaveRow->WaveIndex > Row->WaveCount)
 			{

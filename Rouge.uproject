@@ -16,6 +16,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true
+		},
+		{
 			"Name": "EnhancedInput",
 			"Enabled": true
 		},
@@ -25,11 +29,19 @@
 		},
 		{
 			"Name": "GameplayAbilities",
-			"Enabled": false
+			"Enabled": true
 		},
 		{
 			"Name": "OpenXR",
 			"Enabled": false
+		},
+		{
+			"Name": "UE_MCP_Bridge",
+			"Enabled": true
+		},
+		{
+			"Name": "PCG",
+			"Enabled": true
 		}
 	]
 }
