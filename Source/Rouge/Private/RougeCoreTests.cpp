@@ -1,0 +1,856 @@
+// 《余烬回路》M2 规则核心自动化测试（不依赖世界/界面，只用 8 张正式表 + 灰盒调参表）
+// 运行方式：编辑器内 工具 → 会话前端 → 自动化测试，或 ue-mcp editor.run_automation_tests(filter:"Rouge")
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "RougeCore.h"
+
+namespace
+{
+	const EAutomationTestFlags GRougeTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
+
+	bool NearF(float A, float B, float Tol = 0.002f)
+	{
+		return FMath::Abs(A - B) <= Tol;
+	}
+
+	FRougeRun MakeRun(const FRougeCore& Core, int32 Seed)
+	{
+		FRougeRun Run;
+		Run.Init(&Core, Seed);
+		const TArray<FName> Cands = Run.GetStarterCandidates();
+		if (Cands.Num() > 0)
+		{
+			Run.SelectStarter(Cands[0]);
+		}
+		return Run;
+	}
+
+	/** 在指定流派里找一个普通池技能（bWantActive 指定主动/被动） */
+	FName FindNormalPoolSkill(const FRougeCore& Core, FName ArchId, bool bWantActive, const TArray<FName>& Exclude)
+	{
+		for (const FName& Id : Core.SkillOrder)
+		{
+			if (Exclude.Contains(Id))
+			{
+				continue;
+			}
+			const FSkillRow* Row = Core.FindSkill(Id);
+			if (!Row || !Row->InNormalPool || Row->ArchetypeId != ArchId)
+			{
+				continue;
+			}
+			if ((Row->SkillType == ESkillType::Active) == bWantActive)
+			{
+				return Id;
+			}
+		}
+		return NAME_None;
+	}
+
+	/** 在任意流派里找一个普通池被动技能 */
+	FName FindAnyPassiveNormalPoolSkill(const FRougeCore& Core, const TArray<FName>& Exclude)
+	{
+		for (const FName& Id : Core.SkillOrder)
+		{
+			if (Exclude.Contains(Id))
+			{
+				continue;
+			}
+			const FSkillRow* Row = Core.FindSkill(Id);
+			if (Row && Row->InNormalPool && Row->SkillType == ESkillType::Passive)
+			{
+				return Id;
+			}
+		}
+		return NAME_None;
+	}
+}
+
+// =====================================================================
+// 1. 配置加载：8 张正式表 + 调参表都能从 /Game/Data 与 /Game/Greybox/Data 读到
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeCoreLoadTest, "Rouge.Core.LoadTables", GRougeTestFlags)
+bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	for (const FString& Err : Core.LoadErrors)
+	{
+		AddError(FString::Printf(TEXT("配置加载错误：%s"), *Err));
+	}
+	TestTrue(TEXT("配置全部加载成功"), Core.bValid);
+	TestEqual(TEXT("流派表行数"), Core.Archetypes.Num(), 7);
+	TestEqual(TEXT("非通用流派数"), Core.ArchetypeOrder.Num() - (Core.IsGenericArchetype(FName(TEXT("ARCH_GENERIC"))) ? 1 : 0), 6);
+	TestEqual(TEXT("技能表行数"), Core.Skills.Num(), 23);
+	TestEqual(TEXT("楼层表行数"), Core.Floors.Num(), 5);
+	TestEqual(TEXT("波次表行数"), Core.Waves.Num(), 13);
+	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 7);
+	TestEqual(TEXT("三态权重行数"), Core.DraftStates.Num(), 3);
+
+	// 成长参数必须来自表（对照 M0 占位数据）
+	TestEqual(TEXT("技能库默认上限"), Core.Growth.LibraryCapDefault, 8);
+	TestEqual(TEXT("主动默认上限"), Core.Growth.ActiveCapDefault, 3);
+	TestEqual(TEXT("技能库硬上限"), Core.Growth.LibraryCapHard, 11);
+	TestEqual(TEXT("主动硬上限"), Core.Growth.ActiveCapHard, 4);
+	TestTrue(TEXT("主导基础权重"), NearF(Core.Growth.BaseWeightDominant, 0.50f));
+	TestTrue(TEXT("通用基础权重"), NearF(Core.Growth.BaseWeightGeneric, 0.25f));
+	TestTrue(TEXT("其他基础权重"), NearF(Core.Growth.BaseWeightOther, 0.25f));
+	TestTrue(TEXT("主导封顶"), NearF(Core.Growth.DominantWeightCap, 0.70f));
+	TestEqual(TEXT("保底间隔"), Core.Growth.PityInterval, 3);
+	TestEqual(TEXT("免费刷新次数"), Core.Growth.FreeRefreshCount, 1);
+
+	// 调参表 M2 字段（占位数值）
+	TestTrue(TEXT("手枪伤害占位值 > 0"), Core.Tuning.PistolDamage > 0.f);
+	TestTrue(TEXT("玩家生命占位值 > 0"), Core.Tuning.PlayerMaxHP > 0.f);
+	TestTrue(TEXT("商店上架件数 >= 1"), Core.Tuning.ShopStockCount >= 1);
+
+	// 楼层 1 第 1 波数量读表
+	const FFloorRow* F1 = Core.FindFloor(FName(TEXT("F01")));
+	TestTrue(TEXT("F01 存在"), F1 != nullptr);
+	if (F1)
+	{
+		TestEqual(TEXT("F01 波数"), F1->WaveCount, 3);
+		TestEqual(TEXT("F01 基础金币"), F1->GoldBase, 50);
+		const FWaveRow* W1 = Core.FindWave(FName(TEXT("F01")), 1);
+		TestTrue(TEXT("F01 第 1 波存在"), W1 != nullptr);
+		if (W1)
+		{
+			TestEqual(TEXT("F01 第 1 波敌人数量"), W1->EnemyCount, 8);
+		}
+	}
+	return true;
+}
+
+// =====================================================================
+// 2. 开局六选一
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeStarterTest, "Rouge.Rules.StarterSixChoices", GRougeTestFlags)
+bool FRougeStarterTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run;
+	Run.Init(&Core, 12345);
+	const TArray<FName> Cands = Run.GetStarterCandidates();
+	TestEqual(TEXT("六选一候选数量"), Cands.Num(), 6);
+
+	TSet<FName> ArchSet;
+	for (const FName& SkillId : Cands)
+	{
+		const FSkillRow* Row = Core.FindSkill(SkillId);
+		TestTrue(TEXT("候选技能存在"), Row != nullptr);
+		if (Row)
+		{
+			TestTrue(TEXT("候选是启动技能"), Row->IsStarter);
+			TestFalse(TEXT("启动技能不进普通池"), Row->InNormalPool);
+			TestFalse(TEXT("启动技能不属于通用流派"), Core.IsGenericArchetype(Row->ArchetypeId));
+			ArchSet.Add(Row->ArchetypeId);
+		}
+	}
+	TestEqual(TEXT("六个候选分属六个流派"), ArchSet.Num(), 6);
+
+	// 未选择前不可开三选一
+	TestFalse(TEXT("没有待处理升级时不能开三选一"), Run.OpenDraft());
+
+	// 选中第 1 个：1 级进库、占 1 格
+	FString Err;
+	TestTrue(TEXT("选择第 1 个启动技能成功"), Run.SelectStarter(Cands[0], &Err));
+	TestEqual(TEXT("初始技能库条目数"), Run.Library.Num(), 1);
+	TestEqual(TEXT("初始等级"), Run.Level, 1);
+	TestEqual(TEXT("占格为 1"), Run.GetSlotsUsed(), 1);
+	TestEqual(TEXT("主动数为 1"), Run.GetActiveCount(), 1);
+	const FSkillRow* FirstRow = Core.FindSkill(Cands[0]);
+	TestTrue(TEXT("初始流派记为所选技能流派"), FirstRow && Run.StarterArchetype == FirstRow->ArchetypeId);
+	TestTrue(TEXT("初始主导流派为所选流派"), FirstRow && Run.GetDominantArchetype() == FirstRow->ArchetypeId);
+
+	// 不能重复选择 / 不能选第二个
+	TestFalse(TEXT("不能再次选择启动技能"), Run.SelectStarter(Cands[1], &Err));
+	TestFalse(TEXT("不能选择非启动技能"), Run.SelectStarter(FName(TEXT("SKILL_01_01")), &Err));
+
+	// 初始资源
+	TestEqual(TEXT("初始金币 0"), Run.Gold, 0);
+	TestEqual(TEXT("初始经验 0"), Run.XP, 0);
+	TestEqual(TEXT("初始生命为上限"), Run.PlayerHP, Run.GetPlayerMaxHP());
+	return true;
+}
+
+// =====================================================================
+// 3. 2/3 号位流派桶权重：归一化 + 主导封顶 70% + 缺失桶置 0
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeSlotWeightsTest, "Rouge.Rules.SlotWeights", GRougeTestFlags)
+bool FRougeSlotWeightsTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+	FRougeRun Run;
+	Run.Init(&Core, 1);
+
+	// 三桶都有：0.50 / 0.25 / 0.25，合计 1，主导 0.50 未超 0.70 不封顶
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(true, true, true, 0.f);
+		TestTrue(TEXT("三桶-主导=0.50"), NearF(W.Dominant, 0.50f));
+		TestTrue(TEXT("三桶-通用=0.25"), NearF(W.Generic, 0.25f));
+		TestTrue(TEXT("三桶-其他=0.25"), NearF(W.Other, 0.25f));
+		TestTrue(TEXT("三桶-合计=1"), NearF(W.Sum(), 1.f));
+	}
+	// 没有通用桶：0.50 / 0.25 归一化 → 0.6667 / 0.3333，未超 0.70 不封顶
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(true, false, true, 0.f);
+		TestTrue(TEXT("主导+其他-主导=2/3"), NearF(W.Dominant, 2.f / 3.f));
+		TestTrue(TEXT("主导+其他-其他=1/3"), NearF(W.Other, 1.f / 3.f));
+		TestTrue(TEXT("主导+其他-通用=0"), NearF(W.Generic, 0.f));
+		TestTrue(TEXT("主导+其他-合计=1"), NearF(W.Sum(), 1.f));
+	}
+	// 没有其他桶：同上
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(true, true, false, 0.f);
+		TestTrue(TEXT("主导+通用-主导=2/3"), NearF(W.Dominant, 2.f / 3.f));
+		TestTrue(TEXT("主导+通用-通用=1/3"), NearF(W.Generic, 1.f / 3.f));
+		TestTrue(TEXT("主导+通用-其他=0"), NearF(W.Other, 0.f));
+	}
+	// 只剩主导桶：封顶不生效（没有其他桶可分），主导=1
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(true, false, false, 0.f);
+		TestTrue(TEXT("仅主导-主导=1"), NearF(W.Dominant, 1.f));
+		TestTrue(TEXT("仅主导-合计=1"), NearF(W.Sum(), 1.f));
+	}
+	// 没有主导桶：通用 0.25 / 其他 0.25 归一化 → 0.5 / 0.5
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(false, true, true, 0.f);
+		TestTrue(TEXT("无主导-通用=0.5"), NearF(W.Generic, 0.5f));
+		TestTrue(TEXT("无主导-其他=0.5"), NearF(W.Other, 0.5f));
+		TestTrue(TEXT("无主导-主导=0"), NearF(W.Dominant, 0.f));
+	}
+	// 只有通用桶
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(false, true, false, 0.f);
+		TestTrue(TEXT("仅通用=1"), NearF(W.Generic, 1.f));
+	}
+	// 只有其他桶
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(false, false, true, 0.f);
+		TestTrue(TEXT("仅其他=1"), NearF(W.Other, 1.f));
+	}
+	// 主导相对增幅拉高后：归一化超过 70% → 封顶 0.70，其余 0.30 按原比例（通用:其他=1:1）分摊
+	// 0.50×(1+2.0)=1.50；1.50/2.00=0.75 > 0.70
+	{
+		const FRougeSlotWeights W = Run.ComputeSlotWeights(true, true, true, 2.0f);
+		TestTrue(TEXT("封顶-主导=0.70"), NearF(W.Dominant, Core.Growth.DominantWeightCap));
+		TestTrue(TEXT("封顶-通用=0.15"), NearF(W.Generic, 0.15f));
+		TestTrue(TEXT("封顶-其他=0.15"), NearF(W.Other, 0.15f));
+		TestTrue(TEXT("封顶-合计=1"), NearF(W.Sum(), 1.f));
+	}
+	return true;
+}
+
+// =====================================================================
+// 4. 三选一生命周期：保底计数、免费刷新、刷新不重置保底、扣除待处理升级
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeDraftLifecycleTest, "Rouge.Rules.DraftLifecycleAndRefresh", GRougeTestFlags)
+bool FRougeDraftLifecycleTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 777);
+	TestEqual(TEXT("开局保底计数 0"), Run.PityCounter, 0);
+
+	Run.AddXP(Run.GetXPToNextLevel());
+	TestEqual(TEXT("升到 2 级"), Run.Level, 2);
+	TestEqual(TEXT("排队 1 次升级"), Run.PendingLevelUps, 1);
+
+	TestTrue(TEXT("打开三选一"), Run.OpenDraft());
+	TestEqual(TEXT("待处理升级被消耗"), Run.PendingLevelUps, 0);
+	TestEqual(TEXT("保底计数 +1"), Run.PityCounter, 1);
+	TestEqual(TEXT("三选一候选数"), Run.Draft.Candidates.Num(), 3);
+	TestEqual(TEXT("免费刷新次数读表"), Run.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount);
+	TestTrue(TEXT("三选一进行中"), Run.Draft.bActive);
+
+	// 1 号位：来自主导流派池
+	{
+		const FSkillRow* R0 = Core.FindSkill(Run.Draft.Candidates[0].SkillId);
+		TestTrue(TEXT("1 号位技能存在"), R0 != nullptr);
+		if (R0)
+		{
+			TestEqual(TEXT("1 号位属于主导流派"), R0->ArchetypeId, Run.GetDominantArchetype());
+		}
+	}
+	// 候选不得重复
+	{
+		TSet<FName> Seen;
+		for (const FRougeDraftCandidate& C : Run.Draft.Candidates)
+		{
+			TestTrue(TEXT("候选存在"), Core.FindSkill(C.SkillId) != nullptr);
+			TestFalse(TEXT("候选不重复"), Seen.Contains(C.SkillId));
+			Seen.Add(C.SkillId);
+		}
+	}
+	// 未满库（空 7 格）：三态权重 0.65/0.35/0，不出现替换
+	for (const FRougeDraftCandidate& C : Run.Draft.Candidates)
+	{
+		TestTrue(TEXT("未满库不出现替换候选"), C.Category != ERougeDraftCategory::Replace);
+	}
+
+	const int32 PityBefore = Run.PityCounter;
+	for (int32 k = 0; k < Core.Growth.FreeRefreshCount; ++k)
+	{
+		TestTrue(TEXT("免费刷新可用"), Run.RefreshDraft());
+		TestEqual(TEXT("刷新不增加也不重置保底计数"), Run.PityCounter, PityBefore);
+		TestEqual(TEXT("刷新次数递减"), Run.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount - k - 1);
+		TestEqual(TEXT("刷新后仍是 3 个候选"), Run.Draft.Candidates.Num(), 3);
+	}
+	TestFalse(TEXT("刷新次数用完后不能再刷"), Run.RefreshDraft());
+	TestEqual(TEXT("刷新次数停在 0"), Run.Draft.RefreshesLeft, 0);
+
+	// 选中第 1 项
+	FString Err;
+	TestTrue(TEXT("选中候选成功"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+	TestFalse(TEXT("选中后三选一关闭"), Run.Draft.bActive);
+	TestFalse(TEXT("不能再重复选中"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+
+	// 三态行与三态权重读数
+	{
+		const FDraftStateWeightRow* NotFull = Run.FindStateRow(7);
+		TestTrue(TEXT("空格 7 命中未满行"), NotFull && NearF(NotFull->NewUnlockWeight, 0.65f) && NearF(NotFull->UpgradeWeight, 0.35f) && NearF(NotFull->ReplaceWeight, 0.f));
+		const FDraftStateWeightRow* NearFull = Run.FindStateRow(1);
+		TestTrue(TEXT("空格 1 命中接近满行"), NearFull && NearF(NearFull->NewUnlockWeight, 0.45f) && NearF(NearFull->UpgradeWeight, 0.55f) && NearF(NearFull->ReplaceWeight, 0.f));
+		const FDraftStateWeightRow* Full = Run.FindStateRow(0);
+		TestTrue(TEXT("空格 0 命中已满行"), Full && NearF(Full->NewUnlockWeight, 0.f) && NearF(Full->UpgradeWeight, 0.75f) && NearF(Full->ReplaceWeight, 0.25f) && Full->MinUpgradeOptions >= 1);
+	}
+	return true;
+}
+
+// =====================================================================
+// 5. 经验曲线与多次升级排队
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeXPQueueTest, "Rouge.Rules.XPAndLevelQueue", GRougeTestFlags)
+bool FRougeXPQueueTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 1);
+	const int32 Need1 = FMath::RoundToInt(Core.Tuning.XpLevelBase + Core.Tuning.XpLevelGrowth * (Run.Level - 1));
+	TestEqual(TEXT("1 级升 2 级所需经验"), Run.GetXPToNextLevel(), Need1);
+
+	Run.AddXP(Need1);
+	TestEqual(TEXT("升到 2 级"), Run.Level, 2);
+	TestEqual(TEXT("经验清零"), Run.XP, 0);
+	TestEqual(TEXT("排队 1 次"), Run.PendingLevelUps, 1);
+
+	const int32 Need2 = Run.GetXPToNextLevel();
+	TestEqual(TEXT("2 级升 3 级所需经验"), Need2, Need1 + FMath::RoundToInt(Core.Tuning.XpLevelGrowth));
+	Run.AddXP(Need2 + 10);
+	TestEqual(TEXT("升到 3 级"), Run.Level, 3);
+	TestEqual(TEXT("溢出经验保留 10"), Run.XP, 10);
+	TestEqual(TEXT("排队 2 次"), Run.PendingLevelUps, 2);
+
+	// 逐个打开三选一并结算
+	FString Err;
+	TestTrue(TEXT("第 1 次三选一"), Run.OpenDraft());
+	TestEqual(TEXT("剩 1 次待处理"), Run.PendingLevelUps, 1);
+	TestTrue(TEXT("第 1 次选中"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+	TestTrue(TEXT("第 2 次三选一"), Run.OpenDraft());
+	TestEqual(TEXT("待处理清空"), Run.PendingLevelUps, 0);
+	TestEqual(TEXT("保底计数累计 2 次"), Run.PityCounter, 2);
+	TestFalse(TEXT("没有待处理时不能再开"), Run.OpenDraft());
+	TestTrue(TEXT("第 2 次选中"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+
+	// 一次加大量经验：与按公式逐级扣除的结果一致
+	FRougeRun Run3 = MakeRun(Core, 3);
+	Run3.AddXP(1000);
+	int32 SimLevel = 1;
+	int32 SimXP = 1000;
+	while (SimXP >= FMath::RoundToInt(Core.Tuning.XpLevelBase + Core.Tuning.XpLevelGrowth * (SimLevel - 1)))
+	{
+		SimXP -= FMath::RoundToInt(Core.Tuning.XpLevelBase + Core.Tuning.XpLevelGrowth * (SimLevel - 1));
+		++SimLevel;
+	}
+	TestEqual(TEXT("大量经验连升等级一致"), Run3.Level, SimLevel);
+	TestEqual(TEXT("大量经验剩余经验一致"), Run3.XP, SimXP);
+	TestEqual(TEXT("待处理升级数=升的级数"), Run3.PendingLevelUps, SimLevel - 1);
+
+	// 金币
+	FRougeRun Run4 = MakeRun(Core, 4);
+	Run4.AddGold(50);
+	TestEqual(TEXT("加金币"), Run4.Gold, 50);
+	TestTrue(TEXT("扣金币成功"), Run4.SpendGold(20));
+	TestEqual(TEXT("金币剩 30"), Run4.Gold, 30);
+	TestFalse(TEXT("金币不足扣款失败"), Run4.SpendGold(31));
+	TestEqual(TEXT("失败不扣款"), Run4.Gold, 30);
+	return true;
+}
+
+// =====================================================================
+// 6. 技能库上限：满库不出新解锁、替换必须选丢弃且不返还、满 8 仍可升级到硬上限 11
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeLibraryCapsTest, "Rouge.Rules.LibraryCapsAndReplace", GRougeTestFlags)
+bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	const TArray<FName> Starters = MakeRun(Core, 1).GetStarterCandidates();
+	const FName Starter = Starters[0];
+	const FSkillRow* StarterRow = Core.FindSkill(Starter);
+	const FName Arch = StarterRow->ArchetypeId;
+	TArray<FName> Exclude;
+	Exclude.Add(Starter);
+	const FName SameArchPassive = FindNormalPoolSkill(Core, Arch, false, Exclude);
+	TestFalse(TEXT("找到同流派被动技能"), SameArchPassive.IsNone());
+	Exclude.Add(SameArchPassive);
+	const FName FillerPassive = FindAnyPassiveNormalPoolSkill(Core, Exclude);
+	TestFalse(TEXT("找到第 3 个填充用被动技能"), FillerPassive.IsNone());
+
+	// 满库构造：启动技能 Lv3（可升级）+ 同流派被动 Lv4（已满级）+ 填充被动 Lv1（可升级）= 3+4+1 = 8 格
+	auto MakeFullRun = [&Core, Starter, Arch, SameArchPassive, FillerPassive](int32 Seed)
+	{
+		FRougeRun R;
+		R.Init(&Core, Seed);
+		R.StarterSkill = Starter;
+		R.StarterArchetype = Arch;
+		R.Library.Reset();
+		R.Library.Add({Starter, 3});
+		R.Library.Add({SameArchPassive, 4});
+		R.Library.Add({FillerPassive, 1});
+		return R;
+	};
+
+	const FRougeRun Full = MakeFullRun(1);
+	TestEqual(TEXT("满库占格 8"), Full.GetSlotsUsed(), 8);
+	TestEqual(TEXT("剩余空格 0"), Full.GetFreeSlots(), 0);
+	TestTrue(TEXT("状态为已满"), Full.GetLibraryState() == ESkillLibraryState::Full);
+	TestEqual(TEXT("占格 8 仍低于硬上限 11"), Core.Growth.LibraryCapHard, 11);
+
+	const FDraftStateWeightRow* FullRow = Full.FindStateRow(0);
+	TestTrue(TEXT("找到已满行"), FullRow != nullptr);
+	const int32 MinUpgrades = FullRow ? FullRow->MinUpgradeOptions : 0;
+
+	int32 TestedUpgrade = 0;
+	int32 TestedReplace = 0;
+	for (int32 Attempt = 0; Attempt < 60 && (TestedUpgrade == 0 || TestedReplace == 0); ++Attempt)
+	{
+		FRougeRun R = MakeFullRun(100 + Attempt);
+		R.PendingLevelUps = 1;
+		if (!R.OpenDraft())
+		{
+			AddError(TEXT("满库时 OpenDraft 失败"));
+			continue;
+		}
+		TestTrue(TEXT("满库三态=已满"), R.Draft.State == ESkillLibraryState::Full);
+		TestEqual(TEXT("满库候选数 3"), R.Draft.Candidates.Num(), 3);
+
+		int32 UpgradeCount = 0;
+		for (const FRougeDraftCandidate& C : R.Draft.Candidates)
+		{
+			TestTrue(TEXT("满库不出现新解锁候选"), C.Category != ERougeDraftCategory::NewUnlock);
+			if (C.Category == ERougeDraftCategory::Upgrade)
+			{
+				++UpgradeCount;
+			}
+			else if (C.Category == ERougeDraftCategory::Replace)
+			{
+				TestFalse(TEXT("替换候选不是已拥有技能"), R.IsSkillOwned(C.SkillId));
+				const FSkillRow* Row = Core.FindSkill(C.SkillId);
+				TestTrue(TEXT("替换候选来自普通池"), Row && Row->InNormalPool);
+			}
+		}
+		TestTrue(TEXT("满库至少 MinUpgradeOptions 个升级选项"), UpgradeCount >= MinUpgrades);
+
+		for (int32 i = 0; i < R.Draft.Candidates.Num(); ++i)
+		{
+			const FRougeDraftCandidate C = R.Draft.Candidates[i];
+			if (C.Category == ERougeDraftCategory::Replace && TestedReplace == 0)
+			{
+				// 不指定丢弃目标 → 失败，且三选一保持打开
+				FString Err;
+				TestFalse(TEXT("替换不指定丢弃目标失败"), R.ApplyDraftCandidate(i, NAME_None, &Err));
+				TestFalse(TEXT("丢弃目标不存在失败"), R.ApplyDraftCandidate(i, FName(TEXT("SKILL_NOT_EXIST")), &Err));
+				TestTrue(TEXT("失败后三选一仍在进行"), R.Draft.bActive);
+
+				FRougeRun T = R;
+				const TArray<FName> Options = T.GetValidDiscardOptions(C.SkillId);
+				TestTrue(TEXT("替换有合法丢弃选项"), Options.Num() > 0);
+				if (Options.Num() > 0)
+				{
+					const FName Discard = Options[0];
+					const int32 OldLevel = T.GetSkillLevel(Discard);
+					const int32 SlotsBefore = T.GetSlotsUsed();
+					const int32 ActiveBefore = T.GetActiveCount();
+					const bool bOldActive = T.IsSkillActiveType(Discard);
+					Err.Reset();
+					TestTrue(TEXT("指定丢弃后替换成功"), T.ApplyDraftCandidate(i, Discard, &Err));
+					TestFalse(TEXT("替换后三选一关闭"), T.Draft.bActive);
+					TestFalse(TEXT("旧技能完全移除"), T.IsSkillOwned(Discard));
+					TestTrue(TEXT("新技能进库"), T.IsSkillOwned(C.SkillId));
+					TestEqual(TEXT("新技能为 1 级"), T.GetSkillLevel(C.SkillId), 1);
+					TestEqual(TEXT("占格 = 旧占格 - 旧等级 + 1（不返还）"), T.GetSlotsUsed(), SlotsBefore - OldLevel + 1);
+					TestTrue(TEXT("替换后不超过硬上限"), T.GetSlotsUsed() <= Core.Growth.LibraryCapHard);
+					TestEqual(TEXT("主动个数按新旧类型增减"),
+						T.GetActiveCount(),
+						ActiveBefore - (bOldActive ? 1 : 0) + (T.IsSkillActiveType(C.SkillId) ? 1 : 0));
+					++TestedReplace;
+				}
+			}
+			else if (C.Category == ERougeDraftCategory::Upgrade && TestedUpgrade == 0)
+			{
+				FRougeRun T = R;
+				const int32 Lv = T.GetSkillLevel(C.SkillId);
+				TestTrue(TEXT("升级前等级在 1..MaxLevel-1"), Lv >= 1 && Lv < 4);
+				const int32 SlotsBefore = T.GetSlotsUsed();
+				FString Err;
+				TestTrue(TEXT("满 8 格仍可升级（只受硬上限 11 约束）"), T.ApplyDraftCandidate(i, NAME_None, &Err));
+				TestEqual(TEXT("升级后等级 +1"), T.GetSkillLevel(C.SkillId), Lv + 1);
+				TestEqual(TEXT("占格 +1 到 9（未超硬上限）"), T.GetSlotsUsed(), SlotsBefore + 1);
+				TestEqual(TEXT("此时占格为 9"), T.GetSlotsUsed(), 9);
+				++TestedUpgrade;
+			}
+		}
+	}
+	TestTrue(TEXT("样本中测到了替换"), TestedReplace > 0);
+	TestTrue(TEXT("样本中测到了升级"), TestedUpgrade > 0);
+
+	// 占格达到硬上限 11：任何候选都不能让占格继续上涨（无新解锁、无升级，只能替换）
+	{
+		TArray<FName> Ex;
+		Ex.Add(Starter);
+		Ex.Add(SameArchPassive);
+		const FName Passive1 = FindAnyPassiveNormalPoolSkill(Core, Ex);
+		Ex.Add(Passive1);
+		const FName Passive2 = FindAnyPassiveNormalPoolSkill(Core, Ex);
+		TestFalse(TEXT("找到两个额外被动技能"), Passive1.IsNone() || Passive2.IsNone());
+
+		bool bSawCandidates = false;
+		for (int32 Attempt = 0; Attempt < 12; ++Attempt)
+		{
+			FRougeRun Cap;
+			Cap.Init(&Core, 900 + Attempt);
+			Cap.StarterSkill = Starter;
+			Cap.StarterArchetype = Arch;
+			Cap.Library.Add({Starter, 4});
+			Cap.Library.Add({SameArchPassive, 4});
+			Cap.Library.Add({Passive1, 3});
+			if (Cap.GetSlotsUsed() != Core.Growth.LibraryCapHard)
+			{
+				AddError(TEXT("硬上限测试的技能库占格不是 11，构造有误"));
+				break;
+			}
+			Cap.PendingLevelUps = 1;
+			TestTrue(TEXT("硬上限时仍打开三选一"), Cap.OpenDraft());
+			for (int32 i = 0; i < Cap.Draft.Candidates.Num(); ++i)
+			{
+				const FRougeDraftCandidate& C = Cap.Draft.Candidates[i];
+				TestTrue(TEXT("硬上限时没有新解锁"), C.Category != ERougeDraftCategory::NewUnlock);
+				TestTrue(TEXT("硬上限时没有升级"), C.Category != ERougeDraftCategory::Upgrade);
+				if (C.Category == ERougeDraftCategory::Replace)
+				{
+					bSawCandidates = true;
+					FRougeRun T = Cap;
+					const TArray<FName> Options = T.GetValidDiscardOptions(C.SkillId);
+					TestTrue(TEXT("硬上限时替换仍有合法丢弃项"), Options.Num() > 0);
+					if (Options.Num() > 0)
+					{
+						FString Err;
+						TestTrue(TEXT("硬上限时替换成功"), T.ApplyDraftCandidate(i, Options[0], &Err));
+						TestTrue(TEXT("替换后不突破硬上限"), T.GetSlotsUsed() <= Core.Growth.LibraryCapHard);
+					}
+					break;
+				}
+			}
+		}
+		TestTrue(TEXT("硬上限样本中出现了替换候选"), bSawCandidates);
+	}
+
+	// 主动上限：已有 3 个主动（含启动技能）时，新解锁候选不出现主动技能
+	{
+		TArray<FName> Ex;
+		Ex.Add(Starter);
+		// 初始技能库：启动技能(主动) + 2 个别的流派的普通池主动技能 = 3 个主动，共 3 格
+		TArray<FName> Actives;
+		for (const FName& Id : Core.SkillOrder)
+		{
+			if (Actives.Num() >= 2)
+			{
+				break;
+			}
+			const FSkillRow* Row = Core.FindSkill(Id);
+			if (Row && Row->InNormalPool && Row->SkillType == ESkillType::Active && Row->ArchetypeId != Arch)
+			{
+				Actives.Add(Id);
+			}
+		}
+		TestEqual(TEXT("找到 2 个其他流派主动技能"), Actives.Num(), 2);
+		if (Actives.Num() == 2)
+		{
+			int32 CheckedNewUnlock = 0;
+			for (int32 Attempt = 0; Attempt < 40 && CheckedNewUnlock < 6; ++Attempt)
+			{
+				FRougeRun R;
+				R.Init(&Core, 2000 + Attempt);
+				R.StarterSkill = Starter;
+				R.StarterArchetype = Arch;
+				R.Library.Reset();
+				R.Library.Add({Starter, 1});
+				R.Library.Add({Actives[0], 1});
+				R.Library.Add({Actives[1], 1});
+				R.PendingLevelUps = 1;
+				TestTrue(TEXT("主动满时打开三选一"), R.OpenDraft());
+				TestEqual(TEXT("主动数=3 不超默认主动上限"), R.GetActiveCount(), Core.Growth.ActiveCapDefault);
+				for (const FRougeDraftCandidate& C : R.Draft.Candidates)
+				{
+					if (C.Category == ERougeDraftCategory::NewUnlock)
+					{
+						++CheckedNewUnlock;
+						TestTrue(TEXT("主动已满时新解锁候选未拥有"), !R.IsSkillOwned(C.SkillId));
+						TestTrue(TEXT("主动已满时新解锁候选不能是主动技能"), !R.IsSkillActiveType(C.SkillId));
+					}
+				}
+			}
+			TestTrue(TEXT("样本中出现了新解锁候选"), CheckedNewUnlock > 0);
+		}
+	}
+	return true;
+}
+
+// =====================================================================
+// 7. 商店：购买扣款、涨价、刷新券、占位伤害提升、下一阶段开放、金币不足
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeShopBuyTest, "Rouge.Rules.ShopPurchasePriceAndTickets", GRougeTestFlags)
+bool FRougeShopBuyTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	const int32 PriceTicket = Core.ShopItems[FName(TEXT("SHOP_REFRESH_TICKET"))].Price;
+	const int32 GrowthTicket = Core.ShopItems[FName(TEXT("SHOP_REFRESH_TICKET"))].PriceGrowthPerPurchase;
+	const int32 PriceStat = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].Price;
+	const int32 GrowthStat = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].PriceGrowthPerPurchase;
+
+	FRougeRun Run = MakeRun(Core, 5);
+	Run.AddGold(500);
+	Run.ShopStock.Reset();
+	Run.ShopStock.Add(FName(TEXT("SHOP_REFRESH_TICKET")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_AFFIX_KNIFE")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_RISK_01")));
+
+	// 武器需求判断（M2 占位）
+	TestTrue(TEXT("手枪已装备：手枪词条重塑可用"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_PISTOL"))));
+	TestFalse(TEXT("小刀未装备：小刀词条重塑不可用"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_KNIFE"))));
+	TestFalse(TEXT("未装备武器的小刀词条不会作为上架候选"), Run.CanItemAppearInStock(FName(TEXT("SHOP_AFFIX_KNIFE"))));
+
+	FString Reason;
+	TestFalse(TEXT("风险缓解剂：下一阶段开放不可买"), Run.BuyItem(FName(TEXT("SHOP_RISK_01")), &Reason));
+	TestTrue(TEXT("原因写明下一阶段开放"), Reason.Contains(TEXT("下一阶段开放")));
+	TestFalse(TEXT("手枪词条重塑：下一阶段开放不可买"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
+	TestTrue(TEXT("原因写明下一阶段开放（手枪）"), Reason.Contains(TEXT("下一阶段开放")));
+	TestFalse(TEXT("小刀词条重塑：未装备武器不可买"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_KNIFE")), &Reason));
+	TestFalse(TEXT("不在货架的商品不可买"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
+	TestEqual(TEXT("失败购买不扣金币"), Run.Gold, 500);
+
+	// 买技能刷新券：扣 30、涨到 40、下一次三选一多 1 次刷新
+	TestTrue(TEXT("买技能刷新券"), Run.BuyItem(FName(TEXT("SHOP_REFRESH_TICKET")), &Reason));
+	TestEqual(TEXT("扣款正确"), Run.Gold, 500 - PriceTicket);
+	TestEqual(TEXT("价格按表上涨"), Run.GetItemPrice(FName(TEXT("SHOP_REFRESH_TICKET"))), PriceTicket + GrowthTicket);
+	TestEqual(TEXT("刷新券累计 1"), Run.PendingBonusRefreshes, 1);
+
+	// 买基础数值提升：占位 +5% 手枪伤害（25 → round(26.25)=26）
+	const int32 DmgBefore = Run.GetPistolDamage();
+	TestTrue(TEXT("买基础数值提升"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
+	TestEqual(TEXT("扣款正确（基础数值提升）"), Run.Gold, 500 - PriceTicket - PriceStat);
+	TestEqual(TEXT("手枪伤害按占位比例提升"), Run.GetPistolDamage(), FMath::RoundToInt(Core.Tuning.PistolDamage * (1.f + Core.Tuning.StatBoostPistolDamagePct)));
+	TestTrue(TEXT("伤害确实提高了"), Run.GetPistolDamage() > DmgBefore);
+	TestEqual(TEXT("基础数值提升涨价"), Run.GetItemPrice(FName(TEXT("SHOP_STAT_MAXHP"))), PriceStat + GrowthStat);
+	TestEqual(TEXT("已购次数 1"), Run.GetItemPurchaseCount(FName(TEXT("SHOP_STAT_MAXHP"))), 1);
+
+	// 再买一次刷新券：40 金币，累计 2 张；再买一次伤害提升：伤害再加 5%
+	TestTrue(TEXT("第二次买刷新券"), Run.BuyItem(FName(TEXT("SHOP_REFRESH_TICKET")), &Reason));
+	TestEqual(TEXT("刷新券累计 2"), Run.PendingBonusRefreshes, 2);
+	TestEqual(TEXT("刷新券价格再次上涨"), Run.GetItemPrice(FName(TEXT("SHOP_REFRESH_TICKET"))), PriceTicket + GrowthTicket * 2);
+	TestTrue(TEXT("第二次买基础数值提升"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
+	TestEqual(TEXT("伤害两次叠加"), Run.GetPistolDamage(), FMath::RoundToInt(Core.Tuning.PistolDamage * (1.f + 2.f * Core.Tuning.StatBoostPistolDamagePct)));
+
+	// 金币不足：按钮不可用并给出还差多少
+	Run.Gold = 10;
+	TestFalse(TEXT("金币不足买不了"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
+	TestTrue(TEXT("原因写明金币不足"), Reason.Contains(TEXT("金币不足")));
+	TestEqual(TEXT("金币不足时金币不变"), Run.Gold, 10);
+
+	// 刷新券在下一次升级三选一时生效，且只生效一次
+	Run.Gold = 500;
+	Run.AddXP(Run.GetXPToNextLevel());
+	TestTrue(TEXT("带着 2 张券打开三选一"), Run.OpenDraft());
+	TestEqual(TEXT("刷新次数 = 免费次数 + 2 张券"), Run.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount + 2);
+	TestEqual(TEXT("刷新券已消耗"), Run.PendingBonusRefreshes, 0);
+	TestEqual(TEXT("保底计数 +1"), Run.PityCounter, 1);
+	for (int32 k = 0; k < Core.Growth.FreeRefreshCount + 2; ++k)
+	{
+		TestTrue(TEXT("券兑换的刷新可用"), Run.RefreshDraft());
+	}
+	TestFalse(TEXT("券用完后没有额外刷新"), Run.RefreshDraft());
+	TestEqual(TEXT("刷新后保底计数仍为 1"), Run.PityCounter, 1);
+	FString Err;
+	TestTrue(TEXT("结算当前三选一"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+
+	Run.AddXP(Run.GetXPToNextLevel());
+	TestTrue(TEXT("下一次升级再开三选一"), Run.OpenDraft());
+	TestEqual(TEXT("下一次三选一不再带券"), Run.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount);
+	return true;
+}
+
+// =====================================================================
+// 8. 商店：上架规则（加权不重复、过滤未装备武器）、锁定保留、未锁作废、限购售罄
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeShopStockTest, "Rouge.Rules.ShopLockStockAndLimits", GRougeTestFlags)
+bool FRougeShopStockTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	// 多次进店：件数、同件不重复、不出现未装备武器的小刀商品
+	int32 AvailableCount = 0;
+	for (const FName& Id : Core.ShopItemOrder)
+	{
+		FRougeRun Probe = MakeRun(Core, 1);
+		if (Probe.CanItemAppearInStock(Id))
+		{
+			++AvailableCount;
+		}
+	}
+	const int32 ExpectedStock = FMath::Min(Core.Tuning.ShopStockCount, AvailableCount);
+	for (int32 Seed = 1; Seed <= 15; ++Seed)
+	{
+		FRougeRun R = MakeRun(Core, Seed);
+		for (int32 Visit = 0; Visit < 4; ++Visit)
+		{
+			R.OpenShop();
+			TestEqual(TEXT("上架件数 = min(调参表件数, 可上架商品数)"), R.ShopStock.Num(), ExpectedStock);
+			TSet<FName> Seen;
+			for (const FName& Id : R.ShopStock)
+			{
+				TestTrue(TEXT("同一货架不重复上架同件商品"), !Seen.Contains(Id));
+				Seen.Add(Id);
+				TestFalse(TEXT("小刀词条重塑不会上架"), Id == FName(TEXT("SHOP_AFFIX_KNIFE")));
+				TestTrue(TEXT("上架商品满足 CanItemAppearInStock"), R.CanItemAppearInStock(Id) || R.IsItemLocked(Id));
+			}
+			R.CloseShop();
+			TestEqual(TEXT("离店后货架清空"), R.ShopStock.Num(), 0);
+		}
+	}
+
+	// 锁定规则
+	FRougeRun Run = MakeRun(Core, 11);
+	Run.AddGold(1000);
+	Run.ShopStock.Reset();
+	Run.ShopStock.Add(FName(TEXT("SHOP_REFRESH_TICKET")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_RISK_01")));
+
+	TestTrue(TEXT("锁定第 1 件"), Run.ToggleShopLock(FName(TEXT("SHOP_REFRESH_TICKET"))));
+	TestTrue(TEXT("第 1 件已锁定"), Run.IsItemLocked(FName(TEXT("SHOP_REFRESH_TICKET"))));
+	TestTrue(TEXT("锁定第 2 件（转移锁定）"), Run.ToggleShopLock(FName(TEXT("SHOP_STAT_MAXHP"))));
+	TestFalse(TEXT("同时只锁 1 件：第 1 件解锁"), Run.IsItemLocked(FName(TEXT("SHOP_REFRESH_TICKET"))));
+	TestTrue(TEXT("第 2 件已锁定"), Run.IsItemLocked(FName(TEXT("SHOP_STAT_MAXHP"))));
+	TestFalse(TEXT("不在货架的锁定失败"), Run.ToggleShopLock(FName(TEXT("SHOP_PASSIVE_SLOT"))));
+
+	Run.CloseShop();
+	TestTrue(TEXT("离店后锁定状态仍保留"), Run.IsItemLocked(FName(TEXT("SHOP_STAT_MAXHP"))));
+	Run.OpenShop();
+	TestEqual(TEXT("再次进店件数不变"), Run.ShopStock.Num(), ExpectedStock);
+	TestTrue(TEXT("锁定商品下次进店保留"), Run.ShopStock.Contains(FName(TEXT("SHOP_STAT_MAXHP"))));
+	TestFalse(TEXT("未锁定商品离店作废（重新随机）"), Run.IsItemLocked(FName(TEXT("SHOP_REFRESH_TICKET"))));
+	TestEqual(TEXT("锁定商品仍处于锁定状态"), Run.IsItemLocked(FName(TEXT("SHOP_STAT_MAXHP"))), true);
+
+	// 解锁：再点一次
+	TestTrue(TEXT("再点一次解锁"), Run.ToggleShopLock(FName(TEXT("SHOP_STAT_MAXHP"))));
+	TestFalse(TEXT("解锁后不再锁定"), Run.IsItemLocked(FName(TEXT("SHOP_STAT_MAXHP"))));
+
+	// 限购：小刀词条重塑每局 3 次（这里直接写入已购次数来验证售罄与限购逻辑）
+	FRougeRun Lim = MakeRun(Core, 12);
+	Lim.AddGold(5000);
+	Lim.ShopStock.Reset();
+	Lim.ShopStock.Add(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	Lim.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
+	const int32 PistolLimit = Lim.GetItemPurchaseLimit(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	TestEqual(TEXT("手枪词条重塑限购次数读表"), PistolLimit, Core.ShopItems[FName(TEXT("SHOP_AFFIX_PISTOL"))].MaxPurchasesPerRun);
+	Lim.ShopPurchases.FindOrAdd(FName(TEXT("SHOP_AFFIX_PISTOL"))) = PistolLimit;
+	TestTrue(TEXT("达到限购即售罄"), Lim.IsItemSoldOut(FName(TEXT("SHOP_AFFIX_PISTOL"))));
+	TestFalse(TEXT("售罄商品不再作为上架候选"), Lim.CanItemAppearInStock(FName(TEXT("SHOP_AFFIX_PISTOL"))));
+	FString Reason;
+	TestFalse(TEXT("售罄商品不可买"), Lim.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
+	TestFalse(TEXT("售罄商品不能锁定"), Lim.ToggleShopLock(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
+
+	// 不限购（MaxPurchasesPerRun=0）：可连续购买，价格持续上涨，购买次数跨进店累计
+	FRougeRun Lim2 = MakeRun(Core, 13);
+	Lim2.AddGold(5000);
+	Lim2.ShopStock.Reset();
+	Lim2.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
+	const int32 BasePrice = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].Price;
+	const int32 Step = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].PriceGrowthPerPurchase;
+	for (int32 k = 1; k <= 4; ++k)
+	{
+		TestEqual(TEXT("每次购买前价格 = 基础 + 涨价×已购次数"), Lim2.GetItemPrice(FName(TEXT("SHOP_STAT_MAXHP"))), BasePrice + Step * (k - 1));
+		TestTrue(TEXT("不限购可连续购买"), Lim2.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
+		TestEqual(TEXT("已购次数累计"), Lim2.GetItemPurchaseCount(FName(TEXT("SHOP_STAT_MAXHP"))), k);
+		TestFalse(TEXT("不限购商品不会售罄"), Lim2.IsItemSoldOut(FName(TEXT("SHOP_STAT_MAXHP"))));
+	}
+	Lim2.CloseShop();
+	TestEqual(TEXT("离店后涨价与已购次数仍累计"), Lim2.GetItemPrice(FName(TEXT("SHOP_STAT_MAXHP"))), BasePrice + Step * 4);
+	return true;
+}
+
+// =====================================================================
+// 9. 楼层推进：确认上楼切到 2F（读 F02 行），波次重置为 1，商店状态清空
+// =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeAscendTest, "Rouge.Rules.AscendFloor", GRougeTestFlags)
+bool FRougeAscendTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 21);
+	TestEqual(TEXT("初始楼层 F01"), Run.GetFloorId(), FName(TEXT("F01")));
+	TestEqual(TEXT("初始波次 1"), Run.WaveIndex, 1);
+	Run.WaveIndex = 3;
+	Run.AddGold(100);
+	Run.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
+	Run.LockedShopItem = FName(TEXT("SHOP_REFRESH_TICKET"));
+	Run.bAscendConfirmPending = true;
+
+	FString Err;
+	TestTrue(TEXT("确认上楼成功"), Run.AscendFloor(&Err));
+	TestEqual(TEXT("楼层切到 F02"), Run.GetFloorId(), FName(TEXT("F02")));
+	TestEqual(TEXT("波次重置为 1"), Run.WaveIndex, 1);
+	TestFalse(TEXT("二次确认状态清除"), Run.bAscendConfirmPending);
+
+	const FFloorRow* F2 = Run.GetFloorRow();
+	TestTrue(TEXT("F02 行读表成功"), F2 != nullptr && F2->DisplayName.ToString() == TEXT("2F标准楼层"));
+	TestEqual(TEXT("F02 波数读表"), Run.GetWaveCount(), 3);
+	TestEqual(TEXT("F02 基础金币读表"), F2 ? F2->GoldBase : 0, 60);
+	const FWaveRow* F2W1 = Run.FindWaveRow(1);
+	TestTrue(TEXT("F02 第 1 波存在"), F2W1 != nullptr && F2W1->WaveIndex == 1 && F2W1->FloorId == FName(TEXT("F02")));
+	TestEqual(TEXT("旧层货架清空"), Run.ShopStock.Num(), 0);
+	TestTrue(TEXT("旧层锁定清空"), Run.LockedShopItem.IsNone());
+	TestEqual(TEXT("金币不清空（本局累计）"), Run.Gold, 100);
+	TestEqual(TEXT("技能库保留（本局累计）"), Run.Library.Num(), 1);
+
+	// 跳到最后一层后不能继续上楼
+	TestTrue(TEXT("跳到第 5 层"), Run.JumpToFloorIndex(Core.FloorOrder.Num() - 1, &Err));
+	TestFalse(TEXT("最后一层不能再上楼"), Run.AscendFloor(&Err));
+	TestTrue(TEXT("提示写明已是最后一层"), Err.Contains(TEXT("最后一层")));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

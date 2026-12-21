@@ -91,11 +91,14 @@ C_STAIR = (0.85, 0.70, 0.10)
 count = [0]
 
 
-def add_block(label, center, size, color, collision=True):
+def add_block(label, center, size, color, collision=True, tags=None):
     a = get_or_spawn(label, block_cls, unreal.Vector(center[0], center[1], center[2]), unreal.Rotator(0, 0, 0))
     setp(a, ["BlockSize", "block_size"], unreal.Vector(size[0], size[1], size[2]))
     setp(a, ["BlockColor", "block_color"], unreal.LinearColor(color[0], color[1], color[2], 1.0))
     setp(a, ["bBlockCollision", "block_collision"], collision)
+    # M2：给指定方块打标签，供 ARougeGameMode 读取刷怪口 / 商店区锚点
+    if tags:
+        setp(a, ["tags", "Tags"], [unreal.Name(t) for t in tags])
     try:
         a.refresh_block()
     except Exception as ex:
@@ -112,7 +115,7 @@ prep_cx = -(L + P / 2.0)
 add_block("GB_Zone_P", (prep_cx, 0, -10), (P + T_, P + T_, 20), C_PREP)
 # 商店区：主战区 +X 端外接，X 向多铺 30cm 盖住与大堂交界的墙根
 shop_cx = L + S / 2.0
-add_block("GB_Floor_Shop", (shop_cx, 0, -10), (S + 60, S + T_, 20), C_SHOP)
+add_block("GB_Floor_Shop", (shop_cx, 0, -10), (S + 60, S + T_, 20), C_SHOP, tags=["RougeZone_Shop"])
 # 楼梯间：商店区 +X 外接，长 500 宽 240
 stair_cx = L + S + 250.0
 add_block("GB_Floor_Stairwell", (stair_cx, 0, -10), (520, 240, 20), C_STAIR)
@@ -156,9 +159,9 @@ for label, (cx, cy), (sx, sy), h in COVERS:
     add_block(label, (cx, cy, h / 2.0), (sx, sy, h), C_COVER)
 
 # ---------- 5. 三个刷怪口（地面色块 2x2 m，无碰撞） ----------
-add_block("GB_Spawn_A", (650, 380, 5), (200, 200, 10), C_SPAWN_A, collision=False)
-add_block("GB_Spawn_B", (-100, -500, 5), (200, 200, 10), C_SPAWN_B, collision=False)
-add_block("GB_Spawn_C", (-450, 470, 5), (200, 200, 10), C_SPAWN_C, collision=False)
+add_block("GB_Spawn_A", (650, 380, 5), (200, 200, 10), C_SPAWN_A, collision=False, tags=["RougeSpawn_A"])
+add_block("GB_Spawn_B", (-100, -500, 5), (200, 200, 10), C_SPAWN_B, collision=False, tags=["RougeSpawn_B"])
+add_block("GB_Spawn_C", (-450, 470, 5), (200, 200, 10), C_SPAWN_C, collision=False, tags=["RougeSpawn_C"])
 
 # ---------- 6. 楼梯：STEPS 级，沿 +X 上行；顶部平台 + 护栏 ----------
 STAIR_START_X = L + S + 20.0          # 1320：从商店东墙内侧起步
@@ -179,6 +182,8 @@ add_block("GB_Stairs_Rail_S", (rail_cx, -(SW / 2.0 + 15), 50), (rail_len, 10, 10
 ps = get_or_spawn("GB_PlayerStart", player_start_cls, unreal.Vector(prep_cx, 0, 100), unreal.Rotator(0, 0, 0))
 tg = get_or_spawn("GB_Trigger_Up", trigger_cls,
                   unreal.Vector(landing_cx, 0, landing_top + 100), unreal.Rotator(0, 0, 0))
+# M2：上楼改由层末商店「确认上楼」，楼梯顶触发区不再显示占位提示（留空）
+setp(tg, ["HintText", "hint_text"], "")
 
 
 # ---------- 8. 区域文字（引擎自带 TextRender，ASCII） ----------
@@ -247,7 +252,7 @@ if ws is None:
         if isinstance(a, unreal.WorldSettings):
             ws = a
             break
-gm_cls = unreal.load_class(None, "/Script/Rouge.GreyboxGameMode")
+gm_cls = unreal.load_class(None, "/Script/Rouge.RougeGameMode")
 if ws and gm_cls:
     setp(ws, ["DefaultGameMode", "default_game_mode"], gm_cls)
 

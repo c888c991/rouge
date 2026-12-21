@@ -255,6 +255,10 @@ FString FRougeCore::GetSkillDisplayName(FName SkillId) const
 
 FString FRougeCore::GetArchetypeDisplayName(FName ArchetypeId) const
 {
+	if (ArchetypeId.IsNone())
+	{
+		return TEXT("—");
+	}
 	if (const FArchetypeRow* Row = FindArchetype(ArchetypeId))
 	{
 		return Row->DisplayName.ToString();

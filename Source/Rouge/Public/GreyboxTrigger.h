@@ -7,8 +7,8 @@
 class UBoxComponent;
 
 /**
- * 灰盒占位触发区：玩家进入时在屏幕上显示一行提示文字。
- * M1 用于楼梯顶部平台显示「→ 2F（M2 接入）」。
+ * 灰盒占位触发区：玩家进入时在屏幕上显示一行提示文字（HintText 为空时只写日志、不显示）。
+ * M1 用于楼梯顶部平台显示上楼提示；M2 起上楼由层末商店「确认上楼」完成，楼梯顶提示已停用。
  */
 UCLASS()
 class ROUGE_API AGreyboxTrigger : public AActor

@@ -63,6 +63,12 @@ void AGreyboxTrigger::OnOverlapBegin(
 
 	UE_LOG(LogTemp, Display, TEXT("灰盒触发区 %s：%s"), *GetName(), *HintText);
 
+	// M2：上楼已改为层末商店界面内「确认上楼」，楼梯顶触发区不再弹占位提示（HintText 留空即只记日志）
+	if (HintText.IsEmpty())
+	{
+		return;
+	}
+
 	if (!GEngine || !GEngine->GameViewport)
 	{
 		return;

@@ -3,6 +3,7 @@
 #include "RougeGameMode.h"
 #include "RougeCore.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -104,11 +105,11 @@ UBorder* URougeUIWidget::MakeTextPanel(const FString& InitialText, int32 FontSiz
 template <typename TWidget>
 TWidget* URougeUIWidget::AddModalWidget(TWidget* Widget, float PaddingTop)
 {
-	if (UVerticalBoxSlot* Slot = ModalContent->AddChildToVerticalBox(Widget))
+	if (UVerticalBoxSlot* PanelSlot = ModalContent->AddChildToVerticalBox(Widget))
 	{
-		Slot->SetHorizontalAlignment(HAlign_Center);
-		Slot->SetVerticalAlignment(VAlign_Center);
-		Slot->SetPadding(FMargin(0.f, PaddingTop, 0.f, 0.f));
+		PanelSlot->SetHorizontalAlignment(HAlign_Center);
+		PanelSlot->SetVerticalAlignment(VAlign_Center);
+		PanelSlot->SetPadding(FMargin(0.f, PaddingTop, 0.f, 0.f));
 	}
 	return Widget;
 }
@@ -153,26 +154,26 @@ void URougeUIWidget::BuildStaticUI()
 	AddHudLine(HudLine3, 6.f);
 	AddHudLine(HudStatus, 6.f);
 	HudBorder->SetContent(HudBox);
-	if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(HudBorder))
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HudBorder))
 	{
-		Slot->SetAnchors(FAnchors(0.f, 0.f));
-		Slot->SetAlignment(FVector2D(0.f, 0.f));
-		Slot->SetPosition(FVector2D(20.f, 16.f));
-		Slot->SetAutoSize(true);
-		Slot->SetZOrder(0);
+		PanelSlot->SetAnchors(FAnchors(0.f, 0.f));
+		PanelSlot->SetAlignment(FVector2D(0.f, 0.f));
+		PanelSlot->SetPosition(FVector2D(20.f, 16.f));
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetZOrder(0);
 	}
 
 	// ---- 顶部提示条（波次开始 / 商店解锁 / 调试反馈） ----
 	HintBorder = MakeTextPanel(TEXT(""), 34, ColTitle, true, FLinearColor(0.f, 0.f, 0.f, 0.68f));
 	HintBorder->SetPadding(FMargin(30.f, 10.f));
 	HintText = Cast<UTextBlock>(HintBorder->GetContent());
-	if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(HintBorder))
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HintBorder))
 	{
-		Slot->SetAnchors(FAnchors(0.5f, 0.f));
-		Slot->SetAlignment(FVector2D(0.5f, 0.f));
-		Slot->SetPosition(FVector2D(0.f, 28.f));
-		Slot->SetAutoSize(true);
-		Slot->SetZOrder(6);
+		PanelSlot->SetAnchors(FAnchors(0.5f, 0.f));
+		PanelSlot->SetAlignment(FVector2D(0.5f, 0.f));
+		PanelSlot->SetPosition(FVector2D(0.f, 196.f));
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetZOrder(6);
 	}
 	HintBorder->SetVisibility(ESlateVisibility::Collapsed);
 
@@ -181,18 +182,18 @@ void URougeUIWidget::BuildStaticUI()
 		TEXT("WASD 移动 ｜ 鼠标转向 ｜ 空格跳跃 ｜ 左键射击 ｜ Tab 开关技能库"),
 		20, ColDim, false, FLinearColor(0.f, 0.f, 0.f, 0.45f));
 	HelpBorder->SetPadding(FMargin(20.f, 7.f));
-	if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(HelpBorder))
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HelpBorder))
 	{
-		Slot->SetAnchors(FAnchors(0.5f, 1.f));
-		Slot->SetAlignment(FVector2D(0.5f, 1.f));
-		Slot->SetPosition(FVector2D(0.f, -14.f));
-		Slot->SetAutoSize(true);
-		Slot->SetZOrder(2);
+		PanelSlot->SetAnchors(FAnchors(0.5f, 1.f));
+		PanelSlot->SetAlignment(FVector2D(0.5f, 1.f));
+		PanelSlot->SetPosition(FVector2D(0.f, -14.f));
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetZOrder(2);
 	}
 
 	// ---- 右上角技能库列表（Tab 开关） ----
 	LibraryBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	LibraryBorder->SetBrushColor(FLinearColor(0.02f, 0.03f, 0.05f, 0.78f));
+	LibraryBorder->SetBrushColor(FLinearColor(0.02f, 0.03f, 0.05f, 0.90f));
 	LibraryBorder->SetPadding(FMargin(18.f, 14.f));
 	LibraryBorder->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
@@ -203,7 +204,7 @@ void URougeUIWidget::BuildStaticUI()
 		S->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 	}
 	USizeBox* ScrollSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	ScrollSize->SetWidthOverride(470.f);
+	ScrollSize->SetWidthOverride(520.f);
 	ScrollSize->SetHeightOverride(500.f);
 	LibraryScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
 	ScrollSize->SetContent(LibraryScroll);
@@ -212,13 +213,13 @@ void URougeUIWidget::BuildStaticUI()
 		S->SetHorizontalAlignment(HAlign_Fill);
 	}
 	LibraryBorder->SetContent(LibBox);
-	if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(LibraryBorder))
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(LibraryBorder))
 	{
-		Slot->SetAnchors(FAnchors(1.f, 0.f));
-		Slot->SetAlignment(FVector2D(1.f, 0.f));
-		Slot->SetPosition(FVector2D(-20.f, 16.f));
-		Slot->SetAutoSize(true);
-		Slot->SetZOrder(4);
+		PanelSlot->SetAnchors(FAnchors(1.f, 0.f));
+		PanelSlot->SetAlignment(FVector2D(1.f, 0.f));
+		PanelSlot->SetPosition(FVector2D(-20.f, 16.f));
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetZOrder(4);
 	}
 	LibraryBorder->SetVisibility(ESlateVisibility::Collapsed);
 
@@ -238,12 +239,12 @@ void URougeUIWidget::BuildStaticUI()
 		S->SetVerticalAlignment(VAlign_Center);
 		S->SetPadding(FMargin(24.f));
 	}
-	if (UCanvasPanelSlot* Slot = RootCanvas->AddChildToCanvas(ModalRoot))
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(ModalRoot))
 	{
-		Slot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
-		Slot->SetAlignment(FVector2D(0.f, 0.f));
-		Slot->SetOffsets(FMargin(0.f));
-		Slot->SetZOrder(20);
+		PanelSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		PanelSlot->SetAlignment(FVector2D(0.f, 0.f));
+		PanelSlot->SetOffsets(FMargin(0.f));
+		PanelSlot->SetZOrder(20);
 	}
 	ModalRoot->SetVisibility(ESlateVisibility::Collapsed);
 }
@@ -380,21 +381,15 @@ void URougeUIWidget::UpdateHudTexts()
 		HudStatus->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 
-	// 顶部提示条
+	// 顶部提示条：只在没有弹窗时显示（弹窗打开时让位给弹窗标题，避免与 HUD / 弹窗内容重叠）
 	const FString Hint = GM->GetHintMessage();
 	if (Hint != CachedHint)
 	{
 		CachedHint = Hint;
-		if (Hint.IsEmpty())
-		{
-			HintBorder->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		else
-		{
-			HintText->SetText(FText::FromString(Hint));
-			HintBorder->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		}
+		HintText->SetText(FText::FromString(Hint));
 	}
+	const bool bShowHint = Ov == ERougeOverlay::None && !Hint.IsEmpty();
+	HintBorder->SetVisibility(bShowHint ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
 	// 技能库列表：展开且没有弹窗时显示
 	if (LibraryBorder)
@@ -422,10 +417,10 @@ void URougeUIWidget::RefreshLibraryPanel()
 	auto AddLine = [this](const FString& S, int32 Size, const FLinearColor& C, bool bBold)
 	{
 		UTextBlock* Line = MakeText(S, Size, C, bBold);
-		if (UScrollBoxSlot* Slot = Cast<UScrollBoxSlot>(LibraryScroll->AddChild(Line)))
+		if (UScrollBoxSlot* PanelSlot = Cast<UScrollBoxSlot>(LibraryScroll->AddChild(Line)))
 		{
-			Slot->SetHorizontalAlignment(HAlign_Left);
-			Slot->SetPadding(FMargin(0.f, 3.f));
+			PanelSlot->SetHorizontalAlignment(HAlign_Left);
+			PanelSlot->SetPadding(FMargin(0.f, 3.f));
 		}
 	};
 
@@ -715,7 +710,7 @@ void URougeUIWidget::BuildShopModal()
 		RowBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
 		USizeBox* InfoSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-		InfoSize->SetWidthOverride(760.f);
+		InfoSize->SetWidthOverride(900.f);
 		UVerticalBox* InfoBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 		if (UVerticalBoxSlot* S = InfoBox->AddChildToVerticalBox(MakeText(Line1, 24, ColText, true)))
 		{

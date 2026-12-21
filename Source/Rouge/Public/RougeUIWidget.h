@@ -7,6 +7,7 @@
 
 class ARougeGameMode;
 class UCanvasPanel;
+class UOverlay;
 class UBorder;
 class UTextBlock;
 class UVerticalBox;
