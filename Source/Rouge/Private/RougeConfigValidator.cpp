@@ -422,3 +422,79 @@ bool URougeConfigValidator::ValidateRiskLines(const UDataTable* RiskTable, const
 
 	return OutErrors.Num() == 0;
 }
+
+bool URougeConfigValidator::ValidateGreyboxTuning(const UDataTable* TuningTable, TArray<FString>& OutErrors)
+{
+	OutErrors.Reset();
+	if (!TuningTable)
+	{
+		AddError(OutErrors, TEXT("灰盒调参表为空"));
+		return false;
+	}
+	TArray<FName> Names;
+	CollectRows(TuningTable, Names);
+	if (Names.Num() != 1 || !Names.Contains(FName(TEXT("Default"))))
+	{
+		AddError(OutErrors, TEXT("灰盒调参表必须恰好 1 行且 RowName=Default"));
+		return false;
+	}
+
+	const FGreyboxTuningRow* Row = TuningTable->FindRow<FGreyboxTuningRow>(FName(TEXT("Default")), RowContext);
+	if (!Row)
+	{
+		AddError(OutErrors, TEXT("灰盒调参表 Default 行无法按 FGreyboxTuningRow 解析"));
+		return false;
+	}
+
+	auto CheckPositive = [&OutErrors](float Value, const TCHAR* Field)
+	{
+		if (Value <= 0.f)
+		{
+			AddError(OutErrors, FString::Printf(TEXT("灰盒调参表 %s=%.4f，必须大于 0"), Field, Value));
+		}
+	};
+	auto CheckPositiveInt = [&OutErrors](int32 Value, const TCHAR* Field)
+	{
+		if (Value < 1)
+		{
+			AddError(OutErrors, FString::Printf(TEXT("灰盒调参表 %s=%d，必须 >= 1"), Field, Value));
+		}
+	};
+
+	// 与离线校验的 positive_float 列表一致的 M3 新增字段
+	CheckPositive(Row->RiskGainPerSecond, TEXT("RiskGainPerSecond"));
+	CheckPositive(Row->RiskGainOnAcquire, TEXT("RiskGainOnAcquire"));
+	CheckPositive(Row->RiskMitigationAmount, TEXT("RiskMitigationAmount"));
+	CheckPositive(Row->AffixCommonStatPct, TEXT("AffixCommonStatPct"));
+	CheckPositive(Row->AffixRareStatPct, TEXT("AffixRareStatPct"));
+	CheckPositive(Row->AffixEpicStatPct, TEXT("AffixEpicStatPct"));
+	CheckPositive(Row->WeaponModPistolDamagePct, TEXT("WeaponModPistolDamagePct"));
+	CheckPositive(Row->WeaponModKnifeDamagePct, TEXT("WeaponModKnifeDamagePct"));
+	CheckPositive(Row->KnifeDamage, TEXT("KnifeDamage"));
+
+	CheckPositiveInt(Row->PassiveCapDefault, TEXT("PassiveCapDefault"));
+	CheckPositiveInt(Row->PassiveCapHard, TEXT("PassiveCapHard"));
+	CheckPositiveInt(Row->PassiveSlotIncrement, TEXT("PassiveSlotIncrement"));
+	CheckPositiveInt(Row->AffixSlotsPerWeapon, TEXT("AffixSlotsPerWeapon"));
+	CheckPositiveInt(Row->ShopStockCount, TEXT("ShopStockCount"));
+	CheckPositiveInt(Row->ShopLockCount, TEXT("ShopLockCount"));
+
+	if (Row->PassiveCapDefault > Row->PassiveCapHard)
+	{
+		AddError(OutErrors, TEXT("灰盒调参表 PassiveCapDefault 不得超过 PassiveCapHard"));
+	}
+	if (Row->AffixSlotsPerWeapon < 2)
+	{
+		AddError(OutErrors, TEXT("每把初始武器至少要有 2 条词条，才能「锁定另一条」"));
+	}
+	const float ChanceSum = Row->AffixCommonChance + Row->AffixRareChance + Row->AffixEpicChance;
+	if (Row->AffixCommonChance < 0.f || Row->AffixRareChance < 0.f || Row->AffixEpicChance < 0.f)
+	{
+		AddError(OutErrors, TEXT("词条概率不能为负"));
+	}
+	if (!IsNearlyOne(ChanceSum))
+	{
+		AddError(OutErrors, FString::Printf(TEXT("普通/稀有/史诗词条概率合计必须为 1，当前 %.3f"), ChanceSum));
+	}
+	return OutErrors.Num() == 0;
+}

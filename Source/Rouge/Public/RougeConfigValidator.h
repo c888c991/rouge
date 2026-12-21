@@ -44,4 +44,9 @@ public:
 	/** 风险线：阈值递增、流派存在、缓解品存在且为风险缓解类 */
 	UFUNCTION(BlueprintCallable, Category = "Rouge|Config")
 	static bool ValidateRiskLines(const UDataTable* RiskTable, const UDataTable* ArchetypeTable, const UDataTable* ShopTable, TArray<FString>& OutErrors);
+
+	/** 灰盒占位调参表（M3 起）：容量、风险增长/缓解、词条概率与效果、武器改造强度；
+	 *  与 Tools/validate_config.py 的 check_greybox_tuning 保持同一套规则。 */
+	UFUNCTION(BlueprintCallable, Category = "Rouge|Config")
+	static bool ValidateGreyboxTuning(const UDataTable* TuningTable, TArray<FString>& OutErrors);
 };

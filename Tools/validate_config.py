@@ -57,6 +57,13 @@ EXPECTED_COLUMNS = {
         "EnemyAttackRange", "EnemySpawnInterval", "EnemyCapsuleRadius",
         "EnemyCapsuleHalfHeight", "EnemySpawnScatter", "EnemyGoldDropAmount",
         "WaveIntermission", "ShopStockCount", "ShopLockCount",
+        # M3 新增占位玩法数值
+        "PassiveCapDefault", "PassiveCapHard", "PassiveSlotIncrement",
+        "RiskGainPerSecond", "RiskGainOnAcquire", "RiskMitigationAmount",
+        "AffixSlotsPerWeapon", "AffixCommonChance", "AffixRareChance",
+        "AffixEpicChance", "AffixCommonStatPct", "AffixRareStatPct",
+        "AffixEpicStatPct", "WeaponModPistolDamagePct", "WeaponModKnifeDamagePct",
+        "KnifeDamage",
     ],
 }
 
@@ -352,6 +359,10 @@ def check_greybox_tuning(rows):
         "EnemyMaxHP", "EnemyMoveSpeed", "EnemyContactDamage", "EnemyAttackInterval",
         "EnemyAttackRange", "EnemySpawnInterval", "EnemyCapsuleRadius",
         "EnemyCapsuleHalfHeight", "EnemyGoldDropAmount", "WaveIntermission",
+        # M3 新增占位玩法数值
+        "RiskGainPerSecond", "RiskGainOnAcquire", "RiskMitigationAmount",
+        "AffixCommonStatPct", "AffixRareStatPct", "AffixEpicStatPct",
+        "WeaponModPistolDamagePct", "WeaponModKnifeDamagePct", "KnifeDamage",
     ]
     for column in positive_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)
@@ -374,6 +385,27 @@ def check_greybox_tuning(rows):
     high = as_float(row["CoverHighHeight"], "DT_GreyboxTuning", name, "CoverHighHeight")
     if low >= high:
         err("矮掩体高度必须小于全高掩体高度")
+
+    # ---- M3 新增占位字段校验 ----
+    for column in ["PassiveCapDefault", "PassiveCapHard", "PassiveSlotIncrement", "AffixSlotsPerWeapon"]:
+        value = as_int(row[column], "DT_GreyboxTuning", name, column)
+        if value < 1:
+            err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
+    passive_default = as_int(row["PassiveCapDefault"], "DT_GreyboxTuning", name, "PassiveCapDefault")
+    passive_hard = as_int(row["PassiveCapHard"], "DT_GreyboxTuning", name, "PassiveCapHard")
+    if passive_default > passive_hard:
+        err("DT_GreyboxTuning.PassiveCapDefault 不得超过 PassiveCapHard")
+    if as_int(row["AffixSlotsPerWeapon"], "DT_GreyboxTuning", name, "AffixSlotsPerWeapon") < 2:
+        err("每把初始武器至少要有 2 条词条，才能「锁定另一条」")
+    chances = [
+        as_float(row["AffixCommonChance"], "DT_GreyboxTuning", name, "AffixCommonChance"),
+        as_float(row["AffixRareChance"], "DT_GreyboxTuning", name, "AffixRareChance"),
+        as_float(row["AffixEpicChance"], "DT_GreyboxTuning", name, "AffixEpicChance"),
+    ]
+    if any(value < 0 for value in chances):
+        err("词条概率不能为负")
+    if abs(sum(chances) - 1.0) > 0.001:
+        err(f"普通/稀有/史诗词条概率合计必须为 1，当前 {sum(chances):.3f}")
 
 
 def main():

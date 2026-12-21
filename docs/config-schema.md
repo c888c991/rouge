@@ -147,8 +147,18 @@
 | EnemyGoldDropAmount | 5 | `GoldDropChance` 判定成功时掉落金币数（M2） |
 | WaveIntermission | 2.0 | 波次间隔（清空一波到下一波开始，秒）（M2） |
 | ShopStockCount / ShopLockCount | 5 / 1 | 每次进店展示商品件数 / 同时可锁定件数（M2） |
+| PassiveCapDefault / PassiveCapHard | 5 / 8 | 被动技能默认容量 / 容量硬上限（个数，M3） |
+| PassiveSlotIncrement | 1 | 每买一次「被动技能槽扩展」增加的容量（M3） |
+| RiskGainPerSecond | 1.5 | 风险线激活后每秒风险值增长（M3） |
+| RiskGainOnAcquire | 5 | 获得首个致命技能时附加的初始风险值（M3） |
+| RiskMitigationAmount | 25 | 每次购买风险缓解品降低的风险值（M3） |
+| AffixSlotsPerWeapon | 2 | 初始手枪 / 小刀各有的词条槽数（M3，≥ 2 才能「锁定另一条」） |
+| AffixCommonChance / AffixRareChance / AffixEpicChance | 0.70 / 0.25 / 0.05 | 词条重塑占位概率表（合计 1，M3） |
+| AffixCommonStatPct / AffixRareStatPct / AffixEpicStatPct | 0.05 / 0.10 / 0.20 | 各稀有度词条效果强度（按武器伤害加算比例，M3） |
+| WeaponModPistolDamagePct / WeaponModKnifeDamagePct | 0.10 / 0.10 | 每个 `WeaponTarget` 技能等级提供的初始武器伤害加成（M3；小刀在 M4 挥砍接入后生效） |
+| KnifeDamage | 20 | 占位小刀基础伤害（M3 词条/改造数值占位，M4 挥砍接入后使用） |
 
-规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；`EnemySpawnScatter ≥ 0`；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度；`ShopStockCount` / `ShopLockCount` ≥ 1。
+规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；`EnemySpawnScatter ≥ 0`；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度；`ShopStockCount` / `ShopLockCount` ≥ 1；M3 新增的整数容量/词条槽字段 ≥ 1；`PassiveCapDefault ≤ PassiveCapHard`；`AffixSlotsPerWeapon ≥ 2`；三种词条概率非负且合计为 1。
 
 ## 校验入口
 

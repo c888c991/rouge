@@ -452,6 +452,68 @@ struct FGreyboxTuningRow : public FTableRowBase
 	/** 商店同时可锁定的商品件数 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 ShopLockCount = 1;
+
+	// ---------- 以下为 M3 新增：占位玩法数值（全部「占位待策划确认」） ----------
+
+	/** 被动技能默认容量（个数上限，与主动上限分开统计） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 PassiveCapDefault = 5;
+
+	/** 被动技能容量硬上限（被动槽扩展不得突破） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 PassiveCapHard = 8;
+
+	/** 每购买一次被动技能槽扩展增加的容量 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 PassiveSlotIncrement = 1;
+
+	/** 风险线激活后每秒风险值增长（占位） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float RiskGainPerSecond = 1.5f;
+
+	/** 获得首个致命技能时附加的初始风险值（占位） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float RiskGainOnAcquire = 5.f;
+
+	/** 每次购买风险缓解品降低的风险值（占位） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float RiskMitigationAmount = 25.f;
+
+	/** 初始手枪 / 小刀各有的词条槽数（占位；>=2 才能「锁定另一条」） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 AffixSlotsPerWeapon = 2;
+
+	/** 词条重塑概率（占位概率表，三者合计 1）：普通 / 稀有 / 史诗 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixCommonChance = 0.70f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixRareChance = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixEpicChance = 0.05f;
+
+	/** 各稀有度词条效果强度（占位，按手枪/小刀伤害加算比例） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixCommonStatPct = 0.05f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixRareStatPct = 0.10f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AffixEpicStatPct = 0.20f;
+
+	/** 每个 WeaponTarget=Pistol 技能等级提供的手枪伤害加成（占位） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WeaponModPistolDamagePct = 0.10f;
+
+	/** 每个 WeaponTarget=Knife 技能等级提供的小刀伤害加成（占位，M4 挥砍接入后生效） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WeaponModKnifeDamagePct = 0.10f;
+
+	/** 占位小刀基础伤害（M4 挥砍接入后使用） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float KnifeDamage = 20.f;
 };
 
 /** DT_RiskLine：风险资源/致命线 */
