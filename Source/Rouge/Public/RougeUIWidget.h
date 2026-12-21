@@ -94,6 +94,17 @@ public:
 
 	UFUNCTION() void OnRestartClicked();
 
+	// ---- M3：武器词条重塑子界面 ----
+	UFUNCTION() void OnAffix0();
+	UFUNCTION() void OnAffix1();
+	UFUNCTION() void OnAffix2();
+	UFUNCTION() void OnAffix3();
+	UFUNCTION() void OnAffixLock0();
+	UFUNCTION() void OnAffixLock1();
+	UFUNCTION() void OnAffixLock2();
+	UFUNCTION() void OnAffixLock3();
+	UFUNCTION() void OnAffixBackClicked();
+
 private:
 	// ---- 构建 ----
 	void BuildStaticUI();
@@ -114,6 +125,7 @@ private:
 	void BuildDraftModal();
 	void BuildDraftReplaceModal();
 	void BuildShopModal();
+	void BuildAffixRerollModal();
 	void BuildDeathModal();
 	void RefreshLibraryPanel();
 
@@ -127,6 +139,12 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine2;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine3;
 	UPROPERTY() TObjectPtr<UTextBlock> HudStatus;
+	UPROPERTY() TObjectPtr<UTextBlock> HudLine4;
+	/** M3：风险警告时的屏幕边缘色块（四条窄带，占位反馈） */
+	UPROPERTY() TObjectPtr<UBorder> RiskEdgeTop;
+	UPROPERTY() TObjectPtr<UBorder> RiskEdgeBottom;
+	UPROPERTY() TObjectPtr<UBorder> RiskEdgeLeft;
+	UPROPERTY() TObjectPtr<UBorder> RiskEdgeRight;
 	UPROPERTY() TObjectPtr<UBorder> HintBorder;
 	UPROPERTY() TObjectPtr<UTextBlock> HintText;
 	UPROPERTY() TObjectPtr<UBorder> LibraryBorder;

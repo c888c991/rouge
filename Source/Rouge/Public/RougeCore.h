@@ -5,12 +5,12 @@
 #include "RougeTypes.h"
 
 /**
- * 《余烬回路》M2 规则核心（纯 C++，不依赖世界/界面，可脱离界面做自动化测试）。
+ * 《余烬回路》M3 规则核心（纯 C++，不依赖世界/界面，可脱离界面做自动化测试）。
  *
  * 规则数值来源：
  *  - 8 张正式配置表（DT_Archetype / DT_Skill / DT_GrowthParams / DT_DraftStateWeights /
  *    DT_Floor / DT_Wave / DT_ShopItem / DT_RiskLine）——由 FRougeCore 从编辑器导入的 DataTable 资产读取；
- *  - 表里没有的占位数值（经验曲线、血量、伤害、移速、射速、商品件数等）——DT_GreyboxTuning（同样由 FRougeCore 读取）。
+ *  - 表里没有的占位数值（经验曲线、血量、伤害、移速、射速、风险增长、词条概率、商品件数等）——DT_GreyboxTuning（同样由 FRougeCore 读取）。
  * 本文件内不写死任何与表重复的规则数值。
  */
 
@@ -40,6 +40,17 @@ struct FRougeDraftCandidate
 	int32 ToLevel = 1;
 };
 
+/** 初始武器的一条占位词条 */
+struct FRougeAffix
+{
+	/** 0 普通 / 1 稀有 / 2 史诗 */
+	int32 Rarity = 0;
+	/** 该词条提供的伤害加成比例（占位，读调参表） */
+	float StatPct = 0.f;
+	/** 被锁定的词条不可重塑；重塑一条时另一条自动锁定 */
+	bool bLocked = false;
+};
+
 /** 当前进行中的三选一 */
 struct FRougeDraft
 {
@@ -49,6 +60,12 @@ struct FRougeDraft
 	TArray<FRougeDraftCandidate> Candidates;
 	/** 本次三选一剩余刷新次数（每次升级免费刷新次数 + 刷新券累计） */
 	int32 RefreshesLeft = 0;
+	/** 本次升级是否到达保底间隔（OpenDraft 时判定；刷新保持，不重置） */
+	bool bPityActive = false;
+	/** 保底候选是否成功生成（受池/上限/满库规则约束，可能失败） */
+	bool bPitySatisfied = false;
+	/** 本次候选生成时 2/3 号位主导桶的相对增幅（刷新倾向增幅器，只作用一次） */
+	float SlotWeightDominantBonus = 0.f;
 };
 
 /** 2/3 号位流派桶权重（归一化后合计为 1；无可用候选的桶为 0） */
@@ -77,6 +94,9 @@ public:
 	TMap<FName, FWaveRow> Waves;
 	TMap<FName, FShopItemRow> ShopItems;
 	TArray<FName> ShopItemOrder; // 按 RowName 字典序（稳定）
+	/** M3 起加载：致命风险线表 */
+	TMap<FName, FRiskLineRow> RiskLines;
+	TArray<FName> RiskLineOrder; // 按 RowName 字典序（稳定）
 
 	// ---- 灰盒占位调参表 ----
 	FGreyboxTuningRow Tuning;
@@ -103,17 +123,22 @@ public:
 	const FFloorRow* FindFloor(FName FloorId) const;
 	const FWaveRow* FindWave(FName FloorId, int32 WaveIndex) const;
 	FName GetFloorIdByIndex(int32 Index) const;
+	/** 风险线：按流派匹配；无匹配时返回表中第一行（占位兜底，见 M3 报告待确认） */
+	const FRiskLineRow* FindRiskLineForArchetype(FName ArchetypeId) const;
+	const FRiskLineRow* FindRiskLine(FName RiskLineId) const;
 
 	FString GetSkillDisplayName(FName SkillId) const;
 	FString GetArchetypeDisplayName(FName ArchetypeId) const;
 	FString GetShopItemDisplayName(FName ItemId) const;
 	FString GetFloorDisplayName(FName FloorId) const;
+	/** 词条稀有度显示名（占位，不含规则数值） */
+	static FString GetAffixRarityName(int32 Rarity);
 };
 
 /**
  * 一局（本局内持久）的规则状态。
- * 负责：六选一、技能库占格/上限、主导流派、三选一候选生成与结算、刷新、保底计数、
- * 经验升级队列、金币、楼层推进、商店货架/锁定/购买/涨价/限购。
+ * 负责：六选一、技能库占格/上限、主导流派、三选一候选生成与结算、保底、刷新与增幅器、
+ * 通用独立计数、外援版与风险线、经验升级队列、金币、楼层推进、商店全品类与词条重塑。
  */
 class ROUGE_API FRougeRun
 {
@@ -127,6 +152,8 @@ public:
 	TArray<FRougeOwnedSkill> Library;
 	int32 LibraryCap = 8;
 	int32 ActiveCap = 3;
+	/** 被动技能容量（个数上限）；被动槽扩展商品只加这个值，不绕过满库替换 */
+	int32 PassiveCap = 5;
 	int32 FloorIndex = 0;
 	int32 WaveIndex = 1;
 	int32 Level = 1;
@@ -134,13 +161,25 @@ public:
 	int32 Gold = 0;
 	/** 待处理（排队）的升级三选一次数：多次升级逐个弹 */
 	int32 PendingLevelUps = 0;
-	/** 保底计数：每次升级 +1，刷新不重置（M2 只累计与展示；强制保底逻辑 M3 接入） */
+	/** 保底计数：每次升级 +1，刷新不重置；达到 PityInterval 触发保底候选后清零 */
 	int32 PityCounter = 0;
-	/** 已购买的「基础数值提升」次数（M2 占位效果：手枪伤害 +StatBoostPistolDamagePct/次） */
+	/** 已购买的「基础数值提升」次数（占位效果：手枪伤害 +StatBoostPistolDamagePct/次） */
 	int32 StatBoostCount = 0;
-	/** 已购买、待下一次升级三选一附加的额外刷新次数（技能刷新券） */
+	/** 已购买、待下一次升级三选一附加的额外刷新次数（技能刷新券，可累加） */
 	int32 PendingBonusRefreshes = 0;
+	/** 已购买、待下一次刷新消耗的倾向增幅器次数（每个只作用一次刷新） */
+	int32 PendingRefreshBoosts = 0;
 	int32 PlayerHP = 100;
+
+	// ---- M3：唯一致命风险线 ----
+	FName ActiveRiskLineId;
+	float RiskValue = 0.f;
+
+	// ---- M3：初始武器占位词条 ----
+	TArray<FRougeAffix> PistolAffixes;
+	TArray<FRougeAffix> KnifeAffixes;
+	/** 商店购买了「武器词条重塑」后待选择的武器（NAME_None / Pistol / Knife） */
+	EWeaponTarget PendingAffixWeapon = EWeaponTarget::None;
 
 	FRougeDraft Draft;
 
@@ -163,6 +202,9 @@ public:
 	// ---- 技能库查询 ----
 	int32 GetSlotsUsed() const;
 	int32 GetActiveCount() const;
+	int32 GetPassiveCount() const;
+	/** 通用流派技能占格数之和（独立计数，不影响主导流派、不读写风险刻度） */
+	int32 GetGenericCount() const;
 	/** 剩余空格 = max(0, LibraryCap - 已用占格) */
 	int32 GetFreeSlots() const;
 	const FRougeOwnedSkill* FindOwned(FName SkillId) const;
@@ -171,21 +213,23 @@ public:
 	bool IsSkillActiveType(FName SkillId) const;
 	/** 主导流派 = 非通用流派占格数最多者；并列取初始六选一流派，再并列取 SortOrder 更小者 */
 	FName GetDominantArchetype() const;
+	/** 保底流派：主导流派；主导为通用/空时取初始六选一流派 */
+	FName GetPityArchetype() const;
 	ESkillLibraryState GetLibraryState(int32* OutFreeSlots = nullptr) const;
 	const FDraftStateWeightRow* FindStateRow(int32 FreeSlots) const;
 
 	// ---- 2/3 号位流派桶权重 ----
 	/**
-	 * 归一化：不可用桶置 0 → 归一化到合计 1 → 主导权重超过 DominantWeightCap 时封顶，
-	 * 其余桶按原比例分摊剩余权重（封顶仅在存在其他可用桶时生效）。
-	 * DominantRelativeBonus：M3 刷新倾向增幅器用（主导基础权重 ×(1+bonus)），M2 传 0。
+	 * 归一化：主导基础权重 × (1+DominantRelativeBonus) → 与通用/其他归一化到合计 1
+	 * → 主导权重超过 DominantWeightCap 时封顶，其余桶按原比例分摊剩余权重（封顶仅在存在其他可用桶时生效）。
+	 * 即：相对增幅在归一化之前施加，70% 封顶在归一化之后施加（按策划案字面）。
 	 */
 	FRougeSlotWeights ComputeSlotWeights(bool bHasDominant, bool bHasGeneric, bool bHasOther, float DominantRelativeBonus = 0.f) const;
 
 	// ---- 三选一 ----
 	/** 打开一次升级三选一：消耗 1 个 PendingLevelUps，保底计数 +1，刷新次数 = FreeRefreshCount + 刷新券累计 */
 	bool OpenDraft();
-	/** 刷新候选：重新抽 3 个；保底计数不变 */
+	/** 刷新候选：重新抽 3 个；保底计数不变；消耗 1 个增幅器（若有） */
 	bool RefreshDraft();
 	/** 若候选为「替换」：可丢弃的已有技能列表（丢弃后不破占格/主动/硬上限） */
 	TArray<FName> GetValidDiscardOptions(FName NewSkillId) const;
@@ -198,6 +242,36 @@ public:
 	bool SkipEmptyDraft();
 	/** 重新生成候选（供 OpenDraft / RefreshDraft 调用） */
 	void GenerateDraftCandidates();
+	bool IsPityDue() const;
+
+	// ---- M3：风险线 ----
+	bool IsRiskLineActive() const;
+	const FRiskLineRow* GetActiveRiskLine() const;
+	/** 获得技能时调用：首个 GrantsLethalRisk 技能激活唯一一条风险线（幂等） */
+	void NotifySkillAcquired(FName SkillId);
+	/** 风险值增长（占位速率由 GameMode 按调参表传入） */
+	void AddRisk(float Delta);
+	/** 缓解品效果：降低风险值 */
+	void MitigateRisk();
+	bool IsRiskWarning() const;
+	bool IsRiskFatal() const;
+
+	// ---- M3：初始武器与词条 ----
+	/** 库中 WeaponTarget 指向该武器的技能等级之和 */
+	int32 GetWeaponModLevel(EWeaponTarget Weapon) const;
+	const TArray<FRougeAffix>& GetAffixes(EWeaponTarget Weapon) const;
+	FString GetAffixSummary(EWeaponTarget Weapon) const;
+	/** 商品 RequiresWeaponEquipped 判定：初始手枪与小刀在规则层均视为已装备（M4 补挥砍动作） */
+	bool IsWeaponEquipped(EWeaponTarget Weapon) const;
+	/** 商品行名映射到武器（表里没有「需求哪把武器」列，按行名关键字判断，见 M3 报告待确认） */
+	EWeaponTarget GetWeaponForShopItem(FName ItemId) const;
+	/** 重塑一条词条；另一条自动锁定；被锁定的词条不可重塑 */
+	bool RerollAffix(EWeaponTarget Weapon, int32 Slot, FString* OutError = nullptr);
+	bool ToggleAffixLock(EWeaponTarget Weapon, int32 Slot, FString* OutError = nullptr);
+	/** 手枪实际伤害：基础 ×(1 + 基础数值提升 + 武器改造 + 词条加成) */
+	int32 GetPistolDamage() const;
+	/** 小刀占位伤害（M4 挥砍接入后使用） */
+	int32 GetKnifeDamage() const;
 
 	// ---- 经验与等级 ----
 	int32 GetXPToNextLevel() const;
@@ -207,8 +281,6 @@ public:
 	// ---- 金币与战斗 ----
 	void AddGold(int32 Amount);
 	bool SpendGold(int32 Amount);
-	/** 手枪实际伤害 = round(PistolDamage × (1 + StatBoostPistolDamagePct × StatBoostCount)) */
-	int32 GetPistolDamage() const;
 	int32 GetPlayerMaxHP() const;
 	void TakePlayerDamage(int32 Amount);
 	bool IsPlayerDead() const;
@@ -225,19 +297,21 @@ public:
 	bool JumpToFloorIndex(int32 InFloorIndex, FString* OutError = nullptr);
 
 	// ---- 商店 ----
-	/** M2 生效类别：仅 RefreshTicket 与 StatBoost；其余类别显示「下一阶段开放」不可买 */
+	/** M2 阶段性口径（保留供回归测试用） */
 	static bool IsCategoryEnabledInM2(EShopCategory Category);
-	/** RequiresWeaponEquipped 判定（M2 占位：仅初始手枪已装备，小刀栏位为空） */
+	/** M3 起全品类生效 */
+	static bool IsCategoryEnabled(EShopCategory Category);
+	/** RequiresWeaponEquipped 判定 */
 	bool HasWeaponForShopItem(FName ItemId) const;
-	/** 是否可作为货架候选：存在、满足武器要求、未达限购 */
+	/** 是否可作为货架候选：存在、满足武器要求、未达限购、类别前置条件 */
 	bool CanItemAppearInStock(FName ItemId) const;
 	int32 GetItemPrice(FName ItemId) const;
 	int32 GetItemPurchaseCount(FName ItemId) const;
 	int32 GetItemPurchaseLimit(FName ItemId) const;
 	bool IsItemSoldOut(FName ItemId) const;
-	/** 是否可购买；不可买时 OutReason 给出原因（下一阶段开放 / 金币不足 / 已达限购…） */
+	/** 是否可购买；不可买时 OutReason 给出原因 */
 	bool CanBuyItem(FName ItemId, FString* OutReason = nullptr) const;
-	/** 进店：保留锁定商品 + 按 StockWeight 加权不放回抽满 ShopStockCount 件 */
+	/** 进店：保留锁定商品 + 稳定上架缓解品 + 按 StockWeight 加权不放回抽满 ShopStockCount 件 */
 	void OpenShop();
 	bool BuyItem(FName ItemId, FString* OutReason = nullptr);
 	/** 锁定/解锁/转移锁定（同时只锁 1 件） */
@@ -245,13 +319,20 @@ public:
 	/** 离店：未锁定商品作废（清空货架），锁定商品保留到下次进店 */
 	void CloseShop();
 	bool IsItemLocked(FName ItemId) const;
+	/** 被动容量硬上限（受调参表与技能库硬上限共同约束） */
+	int32 GetPassiveCapHard() const;
 
 private:
 	bool CanAddNewSkillNow(const FSkillRow& Skill) const;
 	bool CanUpgradeNow() const;
 	bool CanReplaceWith(FName NewSkillId, FName DiscardSkillId) const;
 	bool HasValidDiscardOption(FName NewSkillId) const;
-	TArray<FName> CollectPool(ERougeDraftCategory Category, int32 Bucket, const TArray<FName>& Exclude, FName DominantArchetype, int32 FreeSlots) const;
+	/** ForceArchetype 非空时只收集该流派（保底专用），否则按 Bucket 0/1/2 分桶 */
+	TArray<FName> CollectPool(ERougeDraftCategory Category, int32 Bucket, const TArray<FName>& Exclude, FName DominantArchetype, int32 FreeSlots, FName ForceArchetype = NAME_None) const;
+	/** 非主导流派的致命技能不得入池（只允许外援版），避免产生第二致命线 */
+	bool IsSkillAllowedInPool(const FSkillRow& Row, FName DominantArchetype) const;
 	int32 PickIndexWeighted(const TArray<float>& Weights);
 	FRougeOwnedSkill* FindOwnedMutable(FName SkillId);
+	void InitAffixes();
+	float GetAffixStatPct(int32 Rarity) const;
 };

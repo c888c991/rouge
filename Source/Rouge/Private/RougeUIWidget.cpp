@@ -140,6 +140,7 @@ void URougeUIWidget::BuildStaticUI()
 	HudLine1 = MakeText(TEXT(""), 26, ColText, true);
 	HudLine2 = MakeText(TEXT(""), 24, ColTitle, true);
 	HudLine3 = MakeText(TEXT(""), 22, ColDim, true);
+	HudLine4 = MakeText(TEXT(""), 20, ColDim, true);
 	HudStatus = MakeText(TEXT(""), 24, ColOk, true);
 	auto AddHudLine = [HudBox](UTextBlock* Line, float TopPad)
 	{
@@ -152,6 +153,7 @@ void URougeUIWidget::BuildStaticUI()
 	AddHudLine(HudLine1, 0.f);
 	AddHudLine(HudLine2, 6.f);
 	AddHudLine(HudLine3, 6.f);
+	AddHudLine(HudLine4, 6.f);
 	AddHudLine(HudStatus, 6.f);
 	HudBorder->SetContent(HudBox);
 	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HudBorder))
@@ -162,6 +164,26 @@ void URougeUIWidget::BuildStaticUI()
 		PanelSlot->SetAutoSize(true);
 		PanelSlot->SetZOrder(0);
 	}
+
+	// ---- M3：风险警告时的屏幕边缘色块（四条窄带，占位反馈，不做正式特效） ----
+	auto AddRiskEdge = [this](const FAnchors& Anchors, const FMargin& Offsets) -> UBorder*
+	{
+		UBorder* Edge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Edge->SetBrushColor(FLinearColor(0.85f, 0.08f, 0.06f, 0.55f));
+		Edge->SetVisibility(ESlateVisibility::Collapsed);
+		Edge->SetPadding(FMargin(0.f));
+		if (UCanvasPanelSlot* S = RootCanvas->AddChildToCanvas(Edge))
+		{
+			S->SetAnchors(Anchors);
+			S->SetOffsets(Offsets);
+			S->SetZOrder(8);
+		}
+		return Edge;
+	};
+	RiskEdgeTop = AddRiskEdge(FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, 0.f, 0.f, 16.f));
+	RiskEdgeBottom = AddRiskEdge(FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(0.f, -16.f, 0.f, 0.f));
+	RiskEdgeLeft = AddRiskEdge(FAnchors(0.f, 0.f, 0.f, 1.f), FMargin(0.f, 0.f, 16.f, 0.f));
+	RiskEdgeRight = AddRiskEdge(FAnchors(1.f, 0.f, 1.f, 1.f), FMargin(-16.f, 0.f, 0.f, 0.f));
 
 	// ---- 顶部提示条（波次开始 / 商店解锁 / 调试反馈） ----
 	HintBorder = MakeTextPanel(TEXT(""), 34, ColTitle, true, FLinearColor(0.f, 0.f, 0.f, 0.68f));
@@ -275,6 +297,7 @@ void URougeUIWidget::RefreshUI()
 		case ERougeOverlay::StarterChooser: BuildStarterModal(); break;
 		case ERougeOverlay::Draft: BuildDraftModal(); break;
 		case ERougeOverlay::Shop: BuildShopModal(); break;
+		case ERougeOverlay::AffixReroll: BuildAffixRerollModal(); break;
 		case ERougeOverlay::Death: BuildDeathModal(); break;
 		default: break;
 		}
@@ -326,6 +349,7 @@ void URougeUIWidget::UpdateHudTexts()
 		HudLine1->SetText(FText::FromString(TEXT("配置表加载失败：请查看 Output Log")));
 		HudLine2->SetText(FText::FromString(TEXT("需要 /Game/Data 下的 8 张正式表与 DT_GreyboxTuning")));
 		HudLine3->SetText(FText::FromString(TEXT("")));
+		if (HudLine4) { HudLine4->SetText(FText::FromString(TEXT(""))); }
 		HudStatus->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	else
@@ -359,6 +383,19 @@ void URougeUIWidget::UpdateHudTexts()
 			Run.GetSlotsUsed(), Run.LibraryCap, Core.Growth.LibraryCapHard,
 			Run.GetActiveCount(), Run.ActiveCap, Core.Growth.ActiveCapHard,
 			*Core.GetArchetypeDisplayName(Run.GetDominantArchetype()))));
+
+		// M3：通用独立计数、保底计数（调试用）、当前伤害、风险刻度
+		FString RiskText;
+		const FRiskLineRow* Risk = Run.GetActiveRiskLine();
+		if (Risk)
+		{
+			RiskText = FString::Printf(TEXT(" ｜ 风险 %.0f/%.0f（警告 %.0f｜致命 %.0f）"),
+				Run.RiskValue, Risk->MaxValue, Risk->WarningThreshold, Risk->FatalThreshold);
+		}
+		HudLine4->SetText(FText::FromString(FString::Printf(
+			TEXT("通用计数 %d ｜ 保底 %d/%d ｜ 手枪伤害 %d ｜ 被动 %d/%d%s"),
+			Run.GetGenericCount(), Run.PityCounter, Core.Growth.PityInterval, Run.GetPistolDamage(),
+			Run.GetPassiveCount(), Run.PassiveCap, *RiskText)));
 
 		FString Status;
 		FLinearColor StatusColor = ColOk;
@@ -397,6 +434,20 @@ void URougeUIWidget::UpdateHudTexts()
 		const bool bShow = bLibraryVisible && Ov == ERougeOverlay::None;
 		LibraryBorder->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
+
+	// M3：风险达到警告线时显示屏幕边缘红色窄带（占位反馈，弹窗打开时让位给弹窗）
+	const bool bShowRiskEdge = Ov == ERougeOverlay::None && GM->GetRun().IsRiskWarning();
+	auto SetEdge = [bShowRiskEdge](UBorder* B)
+	{
+		if (B)
+		{
+			B->SetVisibility(bShowRiskEdge ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	};
+	SetEdge(RiskEdgeTop);
+	SetEdge(RiskEdgeBottom);
+	SetEdge(RiskEdgeLeft);
+	SetEdge(RiskEdgeRight);
 }
 
 void URougeUIWidget::RefreshLibraryPanel()
@@ -427,7 +478,18 @@ void URougeUIWidget::RefreshLibraryPanel()
 	AddLine(FString::Printf(TEXT("占格 %d/%d（硬上限 %d）"), Run.GetSlotsUsed(), Run.LibraryCap, Core.Growth.LibraryCapHard), 22, ColText, true);
 	AddLine(FString::Printf(TEXT("主动 %d/%d（硬上限 %d）"), Run.GetActiveCount(), Run.ActiveCap, Core.Growth.ActiveCapHard), 22, ColText, true);
 	AddLine(FString::Printf(TEXT("主导流派：%s"), *Core.GetArchetypeDisplayName(Run.GetDominantArchetype())), 22, ColTitle, true);
-	AddLine(FString::Printf(TEXT("保底计数：%d/%d ｜ 待处理升级：%d"), Run.PityCounter, Core.Growth.PityInterval, Run.PendingLevelUps), 20, ColDim, false);
+	AddLine(FString::Printf(TEXT("保底计数：%d/%d ｜ 待处理升级：%d ｜ 增幅器：%d"),
+		Run.PityCounter, Core.Growth.PityInterval, Run.PendingLevelUps, Run.PendingRefreshBoosts), 20, ColDim, false);
+	AddLine(FString::Printf(TEXT("通用独立计数：%d ｜ 被动 %d/%d ｜ 手枪伤害 %d"),
+		Run.GetGenericCount(), Run.GetPassiveCount(), Run.PassiveCap, Run.GetPistolDamage()), 20, ColDim, false);
+	if (const FRiskLineRow* Risk = Run.GetActiveRiskLine())
+	{
+		AddLine(FString::Printf(TEXT("风险线：%s ｜ 风险 %.0f/%.0f（警告 %.0f，致命 %.0f）"),
+			*Risk->DisplayName.ToString(), Run.RiskValue, Risk->MaxValue,
+			Risk->WarningThreshold, Risk->FatalThreshold), 20, ColWarn, false);
+	}
+	AddLine(FString::Printf(TEXT("手枪词条：%s"), *Run.GetAffixSummary(EWeaponTarget::Pistol)), 19, ColDim, false);
+	AddLine(FString::Printf(TEXT("小刀词条：%s"), *Run.GetAffixSummary(EWeaponTarget::Knife)), 19, ColDim, false);
 	AddLine(TEXT("—— 已学技能 ——"), 20, ColDim, false);
 	for (const FRougeOwnedSkill& Owned : Run.Library)
 	{
@@ -580,6 +642,16 @@ void URougeUIWidget::BuildDraftModal()
 
 	AddModalText(TEXT("1 号位来自主导流派池；2、3 号位按主导 / 通用 / 其他 三桶权重抽取（主导归一化后封顶 70%）。"), 20, ColDim, 18.f, false);
 	AddModalText(TEXT("刷新不会重置保底计数；选中后立即生效并恢复战斗。"), 20, ColDim, 4.f, false);
+	if (Draft.bPityActive)
+	{
+		AddModalText(FString::Printf(TEXT("★ 本次为保底三选一：1 号位必为「%s」流派专属技能（仍受池/上限/满库规则约束）"),
+			*Core.GetArchetypeDisplayName(Run.GetPityArchetype())), 22, ColWarn, 8.f, true);
+	}
+	if (Draft.SlotWeightDominantBonus > 0.f)
+	{
+		AddModalText(FString::Printf(TEXT("★ 倾向增幅器已生效：本次刷新主导权重相对 +%.0f%%，用后消耗"),
+			Draft.SlotWeightDominantBonus * 100.f), 22, ColWarn, 4.f, true);
+	}
 }
 
 void URougeUIWidget::BuildDraftReplaceModal()
@@ -666,7 +738,7 @@ void URougeUIWidget::BuildShopModal()
 		const int32 Limit = Run.GetItemPurchaseLimit(ItemId);
 		const bool bSoldOut = Run.IsItemSoldOut(ItemId);
 		const bool bLocked = Run.IsItemLocked(ItemId);
-		const bool bEnabledCat = FRougeRun::IsCategoryEnabledInM2(Row->Category);
+		const bool bEnabledCat = FRougeRun::IsCategoryEnabled(Row->Category);
 
 		FString LimitText = Limit > 0
 			? FString::Printf(TEXT("限购 %d/%d"), Count, Limit)
@@ -680,7 +752,7 @@ void URougeUIWidget::BuildShopModal()
 		FLinearColor Line2Color = ColOk;
 		if (!bEnabledCat)
 		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ 下一阶段开放"), *CatName);
+			Line2 = FString::Printf(TEXT("类别：%s ｜ 该类别未开放"), *CatName);
 			Line2Color = ColWarn;
 		}
 		else if (bSoldOut)
@@ -693,17 +765,34 @@ void URougeUIWidget::BuildShopModal()
 			Line2 = FString::Printf(TEXT("类别：%s ｜ %s"), *CatName, *Reason);
 			Line2Color = ColBad;
 		}
-		else if (Row->Category == EShopCategory::RefreshTicket)
-		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次升级三选一额外 +1 次刷新"), *CatName);
-		}
-		else if (Row->Category == EShopCategory::StatBoost)
-		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：手枪伤害 +%.0f%%（占位，可多次叠加）"), *CatName, StatPct);
-		}
 		else
 		{
-			Line2 = FString::Printf(TEXT("类别：%s"), *CatName);
+			switch (Row->Category)
+			{
+			case EShopCategory::RiskMitigation:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Core.Tuning.RiskMitigationAmount);
+				break;
+			case EShopCategory::RefreshTicket:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次升级三选一额外 +1 次刷新（可累加）"), *CatName);
+				break;
+			case EShopCategory::PassiveSlot:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：被动容量 +%d（每局限购 1 次；不绕过满库替换、不破硬上限）"),
+					*CatName, Core.Tuning.PassiveSlotIncrement);
+				break;
+			case EShopCategory::AffixReroll:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：选一条词条重塑、锁定另一条；价格按表递增"), *CatName);
+				break;
+			case EShopCategory::StatBoost:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：手枪伤害 +%.0f%%（占位，可多次叠加）"), *CatName, StatPct);
+				break;
+			case EShopCategory::RefreshBoost:
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次刷新主导权重相对 +%.0f%%，只作用一次"),
+					*CatName, Core.Growth.RefreshDominantBonus * 100.f);
+				break;
+			default:
+				Line2 = FString::Printf(TEXT("类别：%s"), *CatName);
+				break;
+			}
 		}
 
 		UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
@@ -820,8 +909,90 @@ void URougeUIWidget::BuildShopModal()
 		AscendBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAscendRequestClicked);
 		AddModalWidget(BtnRow, 18.f);
 
-		AddModalText(TEXT("下一阶段开放：风险缓解剂、被动技能槽扩展、武器词条重塑、刷新倾向增幅器（可上架，但 M2 不可购买）。"), 19, ColDim, 14.f, false);
+		AddModalText(FString::Printf(TEXT("词条概率（占位概率表）：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%；风险线激活时缓解品稳定上架。"),
+			Core.Tuning.AffixCommonChance * 100.f, Core.Tuning.AffixRareChance * 100.f,
+			Core.Tuning.AffixEpicChance * 100.f), 19, ColDim, 14.f, false);
 	}
+}
+
+// =====================================================================
+// 弹窗：M3 武器词条重塑（选一条重塑 / 锁定另一条）
+// =====================================================================
+
+void URougeUIWidget::BuildAffixRerollModal()
+{
+	ARougeGameMode* GM = GameMode.Get();
+	const FRougeCore& Core = GM->GetCore();
+	const FRougeRun& Run = GM->GetRun();
+	const EWeaponTarget W = GM->GetPendingAffixWeapon();
+	const FString WeaponName = W == EWeaponTarget::Knife ? TEXT("小刀") : TEXT("初始手枪");
+	const TArray<FRougeAffix>& Arr = Run.GetAffixes(W);
+
+	AddModalText(TEXT("武器词条重塑"), 46, ColTitle, 0.f, true);
+	AddModalText(FString::Printf(TEXT("武器：%s ｜ 点「重塑这条」，另一条会自动锁定；被锁定的词条要先解锁才能再重塑。"),
+		*WeaponName), 24, ColText, 12.f, false);
+	AddModalText(FString::Printf(TEXT("占位概率：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%% ｜ 效果：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%"),
+		Core.Tuning.AffixCommonChance * 100.f, Core.Tuning.AffixRareChance * 100.f, Core.Tuning.AffixEpicChance * 100.f,
+		Core.Tuning.AffixCommonStatPct * 100.f, Core.Tuning.AffixRareStatPct * 100.f,
+		Core.Tuning.AffixEpicStatPct * 100.f), 20, ColDim, 8.f, false);
+
+	const int32 Num = FMath::Min(Arr.Num(), 4);
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FRougeAffix& A = Arr[i];
+		const FString Info = FString::Printf(TEXT("第 %d 条 ｜ %s词条 ｜ 伤害 +%.0f%% ｜ %s"),
+			i + 1, *FRougeCore::GetAffixRarityName(A.Rarity), A.StatPct * 100.f,
+			A.bLocked ? TEXT("已锁定") : TEXT("未锁定"));
+
+		UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		RowBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		USizeBox* InfoSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		InfoSize->SetWidthOverride(560.f);
+		InfoSize->SetContent(MakeText(Info, 23, A.bLocked ? ColWarn : ColText, true));
+		if (UHorizontalBoxSlot* S = RowBox->AddChildToHorizontalBox(InfoSize))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+
+		UButton* RerollBtn = MakeButton(TEXT("重塑这条"), 22, 200.f, 58.f, !A.bLocked, A.bLocked ? BtnGray : BtnGreen);
+		if (UHorizontalBoxSlot* S = RowBox->AddChildToHorizontalBox(RerollBtn))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+			S->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
+		}
+		switch (i)
+		{
+		case 0: RerollBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffix0); break;
+		case 1: RerollBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffix1); break;
+		case 2: RerollBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffix2); break;
+		case 3: RerollBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffix3); break;
+		default: break;
+		}
+
+		const FString LockLabel = A.bLocked ? TEXT("解锁") : TEXT("锁定");
+		UButton* LockBtn = MakeButton(LockLabel, 22, 150.f, 58.f, true, A.bLocked ? BtnGold : BtnBlue);
+		if (UHorizontalBoxSlot* S = RowBox->AddChildToHorizontalBox(LockBtn))
+		{
+			S->SetVerticalAlignment(VAlign_Center);
+			S->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+		}
+		switch (i)
+		{
+		case 0: LockBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffixLock0); break;
+		case 1: LockBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffixLock1); break;
+		case 2: LockBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffixLock2); break;
+		case 3: LockBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffixLock3); break;
+		default: break;
+		}
+		AddModalWidget(RowBox, 12.f);
+	}
+
+	if (!GM->GetAffixMessage().IsEmpty())
+	{
+		AddModalText(GM->GetAffixMessage(), 25, ColWarn, 16.f, true);
+	}
+	UButton* BackBtn = AddModalButton(TEXT("返回商店"), 27, 320.f, 62.f, true, BtnGray, 20.f);
+	BackBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAffixBackClicked);
 }
 
 // =====================================================================
@@ -834,10 +1005,15 @@ void URougeUIWidget::BuildDeathModal()
 	const FRougeCore& Core = GM->GetCore();
 	const FRougeRun& Run = GM->GetRun();
 
-	AddModalText(TEXT("你已阵亡"), 56, ColBad, 0.f, true);
-	AddModalText(FString::Printf(TEXT("%s（%s） ｜ 第 %d/%d 波 ｜ 剩余生命 0/%d"),
+	const bool bRiskDeath = GM->IsRiskFatalDeath();
+	AddModalText(bRiskDeath ? TEXT("风险失控") : TEXT("你已阵亡"), 56, ColBad, 0.f, true);
+	if (bRiskDeath)
+	{
+		AddModalText(TEXT("风险值达到致命阈值，本局失败（商店的风险缓解品可降低风险值）。"), 24, ColWarn, 10.f, false);
+	}
+	AddModalText(FString::Printf(TEXT("%s（%s） ｜ 第 %d/%d 波 ｜ 剩余生命 %d/%d"),
 		*Core.GetFloorDisplayName(Run.GetFloorId()), *Run.GetFloorId().ToString(),
-		Run.WaveIndex, Run.GetWaveCount(), Run.GetPlayerMaxHP()), 26, ColText, 16.f, false);
+		Run.WaveIndex, Run.GetWaveCount(), Run.PlayerHP, Run.GetPlayerMaxHP()), 26, ColText, 16.f, false);
 	AddModalText(FString::Printf(TEXT("击杀 %d 只敌人 ｜ 等级 Lv%d ｜ 金币 %d ｜ 技能库 %d/%d 格 ｜ 主动 %d/%d"),
 		GM->GetKillsThisRun(), Run.Level, Run.Gold, Run.GetSlotsUsed(), Run.LibraryCap, Run.GetActiveCount(), Run.ActiveCap), 26, ColText, 10.f, false);
 
@@ -907,6 +1083,19 @@ ROUGE_UI_FORWARD(OnAscendRequestClicked, UI_ShopRequestAscend)
 ROUGE_UI_FORWARD(OnAscendConfirmClicked, UI_ShopConfirmAscend)
 ROUGE_UI_FORWARD(OnAscendCancelClicked, UI_ShopCancelAscend)
 ROUGE_UI_FORWARD(OnRestartClicked, UI_RestartRun)
+
+// M3：武器词条重塑子界面
+ROUGE_UI_FORWARD_IDX(OnAffix0, UI_AffixRerollPick, 0)
+ROUGE_UI_FORWARD_IDX(OnAffix1, UI_AffixRerollPick, 1)
+ROUGE_UI_FORWARD_IDX(OnAffix2, UI_AffixRerollPick, 2)
+ROUGE_UI_FORWARD_IDX(OnAffix3, UI_AffixRerollPick, 3)
+
+ROUGE_UI_FORWARD_IDX(OnAffixLock0, UI_AffixRerollToggleLock, 0)
+ROUGE_UI_FORWARD_IDX(OnAffixLock1, UI_AffixRerollToggleLock, 1)
+ROUGE_UI_FORWARD_IDX(OnAffixLock2, UI_AffixRerollToggleLock, 2)
+ROUGE_UI_FORWARD_IDX(OnAffixLock3, UI_AffixRerollToggleLock, 3)
+
+ROUGE_UI_FORWARD(OnAffixBackClicked, UI_AffixRerollBack)
 
 #undef ROUGE_UI_FORWARD
 #undef ROUGE_UI_FORWARD_IDX

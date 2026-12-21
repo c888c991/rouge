@@ -210,6 +210,12 @@ void ARougeGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// M3：风险线只在没有弹窗（未暂停）时增长，暂停期间不推进
+	if (Overlay == ERougeOverlay::None)
+	{
+		HandleRiskTick(DeltaSeconds);
+	}
+
 	if (Phase == ERougePhase::Combat)
 	{
 		if (WaveEnemiesSpawned < WaveEnemiesToSpawn)
@@ -493,6 +499,59 @@ void ARougeGameMode::OpenShopOverlay()
 	SetOverlay(ERougeOverlay::Shop);
 }
 
+void ARougeGameMode::OpenAffixRerollOverlay()
+{
+	if (Overlay != ERougeOverlay::Shop)
+	{
+		return;
+	}
+	AffixMessage.Reset();
+	SetOverlay(ERougeOverlay::AffixReroll);
+}
+
+void ARougeGameMode::HandleRiskTick(float DeltaSeconds)
+{
+	if (!Core.bValid || !Run.IsRiskLineActive()
+		|| Phase == ERougePhase::GameOver || Phase == ERougePhase::NotStarted)
+	{
+		return;
+	}
+	Run.AddRisk(Core.Tuning.RiskGainPerSecond * DeltaSeconds);
+	if (Run.IsRiskFatal())
+	{
+		TriggerRiskFatalDeath();
+		return;
+	}
+	if (Run.IsRiskWarning())
+	{
+		if (!bRiskWarningNotified)
+		{
+			bRiskWarningNotified = true;
+			const FRiskLineRow* Line = Run.GetActiveRiskLine();
+			SetHint(FString::Printf(TEXT("⚠ 风险接近致命值：%.0f / 致命 %.0f（警告线 %.0f）——去商店买缓解品"),
+				Run.RiskValue, Line ? Line->FatalThreshold : 0.f, Line ? Line->WarningThreshold : 0.f),
+				Core.Tuning.HintDuration);
+		}
+	}
+	else
+	{
+		bRiskWarningNotified = false;
+	}
+}
+
+void ARougeGameMode::TriggerRiskFatalDeath()
+{
+	bRiskFatalDeath = true;
+	Phase = ERougePhase::GameOver;
+	bReplacePickPending = false;
+	PendingReplaceSkillId = NAME_None;
+	WaveEnemiesToSpawn = 0;
+	WaveEnemiesSpawned = 0;
+	ClearAllEnemies();
+	SetHint(TEXT("风险值达到致命阈值，本局失败"), 0.f);
+	SetOverlay(ERougeOverlay::Death);
+}
+
 void ARougeGameMode::ReloadLevel()
 {
 	if (UWorld* W = GetWorld())
@@ -645,6 +704,12 @@ void ARougeGameMode::UI_ShopBuy(int32 Index)
 	if (Run.BuyItem(ItemId, &Reason))
 	{
 		ShopMessage = FString::Printf(TEXT("已购买「%s」，花费 %d 金币"), *Name, Price);
+		// 词条重塑：扣款涨价后进入「选一条重塑」子界面
+		if (Run.PendingAffixWeapon != EWeaponTarget::None)
+		{
+			OpenAffixRerollOverlay();
+			return;
+		}
 	}
 	else
 	{
@@ -742,6 +807,54 @@ void ARougeGameMode::UI_ShopConfirmAscend()
 	StartWave(1);
 }
 
+void ARougeGameMode::UI_AffixRerollPick(int32 Index)
+{
+	if (Overlay != ERougeOverlay::AffixReroll)
+	{
+		return;
+	}
+	FString Err;
+	if (!Run.RerollAffix(Run.PendingAffixWeapon, Index, &Err))
+	{
+		AffixMessage = FString::Printf(TEXT("重塑失败：%s"), *Err);
+	}
+	else
+	{
+		AffixMessage = FString::Printf(TEXT("第 %d 条词条已重塑；另一条已自动锁定。"), Index + 1);
+	}
+	RefreshUI();
+}
+
+void ARougeGameMode::UI_AffixRerollToggleLock(int32 Index)
+{
+	if (Overlay != ERougeOverlay::AffixReroll)
+	{
+		return;
+	}
+	const EWeaponTarget W = Run.PendingAffixWeapon;
+	FString Err;
+	if (!Run.ToggleAffixLock(W, Index, &Err))
+	{
+		AffixMessage = FString::Printf(TEXT("锁定失败：%s"), *Err);
+	}
+	else
+	{
+		AffixMessage = FString::Printf(TEXT("第 %d 条词条锁定状态已切换。"), Index + 1);
+	}
+	RefreshUI();
+}
+
+void ARougeGameMode::UI_AffixRerollBack()
+{
+	if (Overlay != ERougeOverlay::AffixReroll)
+	{
+		return;
+	}
+	Run.PendingAffixWeapon = EWeaponTarget::None;
+	AffixMessage.Reset();
+	SetOverlay(ERougeOverlay::Shop);
+}
+
 void ARougeGameMode::UI_RestartRun()
 {
 	ReloadLevel();
@@ -777,6 +890,13 @@ void ARougeGameMode::RougeHelp()
 		TEXT("RougeAscend              商店里直接确认上楼"),
 		TEXT("RougeHurt <伤害>         对玩家造成伤害，例：RougeHurt 100"),
 		TEXT("RougeRestart             重新开始本局（重新载入关卡）"),
+		TEXT("---- M3 新增 ----"),
+		TEXT("RougeRisk                打印风险线 ID / 风险值 / 警告线 / 致命线 / 缓解品"),
+		TEXT("RougeSetRisk <值>        设置风险值（可触发警告/致命反馈），例：RougeSetRisk 75"),
+		TEXT("RougeBoost               直接给 1 个刷新倾向增幅器（下次刷新生效）"),
+		TEXT("RougePity                把保底计数设为间隔，下次升级必触发保底"),
+		TEXT("RougeAffix               打印初始手枪/小刀词条、武器改造等级与伤害"),
+		TEXT("RougeReroll <武器> <槽>  1=手枪 2=小刀，槽从 1 起；例：RougeReroll 1 1"),
 	};
 	for (const TCHAR* L : Lines)
 	{
@@ -828,7 +948,8 @@ void ARougeGameMode::RougeDraft()
 
 void ARougeGameMode::RougeShop()
 {
-	if (Overlay == ERougeOverlay::StarterChooser || Overlay == ERougeOverlay::Draft || Overlay == ERougeOverlay::Death)
+	if (Overlay == ERougeOverlay::StarterChooser || Overlay == ERougeOverlay::Draft
+		|| Overlay == ERougeOverlay::Death || Overlay == ERougeOverlay::AffixReroll)
 	{
 		LogLine(TEXT("请先处理当前弹窗，再使用 RougeShop"));
 		return;
@@ -913,8 +1034,22 @@ void ARougeGameMode::RougeLib()
 	{
 		LogLine(TEXT("  （空）"));
 	}
-	LogLine(FString::Printf(TEXT("保底计数：%d/%d ｜ 待处理升级次数：%d ｜ 刷新券累计：%d ｜ 手枪伤害：%d"),
-		Run.PityCounter, Core.Growth.PityInterval, Run.PendingLevelUps, Run.PendingBonusRefreshes, Run.GetPistolDamage()));
+	LogLine(FString::Printf(TEXT("保底计数：%d/%d ｜ 待处理升级次数：%d ｜ 刷新券累计：%d ｜ 增幅器：%d ｜ 手枪伤害：%d ｜ 小刀伤害：%d"),
+		Run.PityCounter, Core.Growth.PityInterval, Run.PendingLevelUps, Run.PendingBonusRefreshes,
+		Run.PendingRefreshBoosts, Run.GetPistolDamage(), Run.GetKnifeDamage()));
+	LogLine(FString::Printf(TEXT("通用独立计数：%d ｜ 被动 %d/%d（硬上限 %d） ｜ 保底流派：%s"),
+		Run.GetGenericCount(), Run.GetPassiveCount(), Run.PassiveCap, Run.GetPassiveCapHard(),
+		*Core.GetArchetypeDisplayName(Run.GetPityArchetype())));
+	const FRiskLineRow* Risk = Run.GetActiveRiskLine();
+	LogLine(Risk
+		? FString::Printf(TEXT("风险线：%s ｜ 风险值 %.1f / 上限 %.0f（警告 %.0f，致命 %.0f） ｜ 缓解品 %s"),
+			*Run.ActiveRiskLineId.ToString(), Run.RiskValue, Risk->MaxValue,
+			Risk->WarningThreshold, Risk->FatalThreshold, *Risk->MitigationShopItemId.ToString())
+		: FString(TEXT("风险线：未激活")));
+	LogLine(FString::Printf(TEXT("手枪词条：%s ｜ 小刀词条：%s"),
+		*Run.GetAffixSummary(EWeaponTarget::Pistol), *Run.GetAffixSummary(EWeaponTarget::Knife)));
+	LogLine(FString::Printf(TEXT("手枪改造等级：%d ｜ 小刀改造等级：%d"),
+		Run.GetWeaponModLevel(EWeaponTarget::Pistol), Run.GetWeaponModLevel(EWeaponTarget::Knife)));
 	SetHint(FString::Printf(TEXT("技能库 %d/%d 格 · 主动 %d/%d · 保底计数 %d/%d（详情见 Output Log）"),
 		Run.GetSlotsUsed(), Run.LibraryCap, Run.GetActiveCount(), Run.ActiveCap, Run.PityCounter, Core.Growth.PityInterval), 5.f);
 	RefreshUI();
@@ -1028,4 +1163,87 @@ void ARougeGameMode::RougeHurt(int32 Amount)
 void ARougeGameMode::RougeRestart()
 {
 	ReloadLevel();
+}
+
+// =====================================================================
+// M3 新增调试指令
+// =====================================================================
+
+void ARougeGameMode::RougeRisk()
+{
+	const FRiskLineRow* Risk = Run.GetActiveRiskLine();
+	if (!Risk)
+	{
+		LogLine(TEXT("风险线未激活（获得首个 GrantsLethalRisk=True 技能后激活）"));
+		SetHint(TEXT("风险线未激活"), 3.f);
+		return;
+	}
+	LogLine(FString::Printf(TEXT("风险线 %s（%s）｜ 风险值 %.1f / 上限 %.0f ｜ 警告 %.0f ｜ 致命 %.0f ｜ 缓解品 %s"),
+		*Run.ActiveRiskLineId.ToString(), *Risk->DisplayName.ToString(), Run.RiskValue, Risk->MaxValue,
+		Risk->WarningThreshold, Risk->FatalThreshold, *Risk->MitigationShopItemId.ToString()));
+	SetHint(FString::Printf(TEXT("风险值 %.0f / 致命 %.0f（%s）"), Run.RiskValue, Risk->FatalThreshold,
+		Run.IsRiskFatal() ? TEXT("已致命") : (Run.IsRiskWarning() ? TEXT("警告中") : TEXT("安全"))), 4.f);
+	RefreshUI();
+}
+
+void ARougeGameMode::RougeSetRisk(float Value)
+{
+	if (!Run.IsRiskLineActive())
+	{
+		LogLine(TEXT("风险线未激活，请先获得致命技能或用 RougeDraft 选到致命技能"));
+		return;
+	}
+	Run.RiskValue = 0.f;
+	Run.AddRisk(FMath::Max(0.f, Value));
+	LogLine(FString::Printf(TEXT("调试：风险值设为 %.1f"), Run.RiskValue));
+	SetHint(FString::Printf(TEXT("调试：风险值 %.0f"), Run.RiskValue), 3.f);
+	RefreshUI();
+}
+
+void ARougeGameMode::RougeBoost()
+{
+	Run.PendingRefreshBoosts += 1;
+	LogLine(FString::Printf(TEXT("调试：增幅器 +1（现有 %d，主导权重相对 +%.2f，只作用下一次刷新）"),
+		Run.PendingRefreshBoosts, Core.Growth.RefreshDominantBonus));
+	SetHint(TEXT("调试：已获得 1 个刷新倾向增幅器"), 3.f);
+	RefreshUI();
+}
+
+void ARougeGameMode::RougePity()
+{
+	Run.PityCounter = Core.Growth.PityInterval;
+	LogLine(FString::Printf(TEXT("调试：保底计数设为 %d（下次升级必触发保底候选）"), Run.PityCounter));
+	SetHint(FString::Printf(TEXT("调试：保底计数 %d/%d"), Run.PityCounter, Core.Growth.PityInterval), 3.f);
+	RefreshUI();
+}
+
+void ARougeGameMode::RougeAffix()
+{
+	LogLine(FString::Printf(TEXT("手枪：伤害 %d ｜ 改造等级 %d ｜ 词条 %s"),
+		Run.GetPistolDamage(), Run.GetWeaponModLevel(EWeaponTarget::Pistol), *Run.GetAffixSummary(EWeaponTarget::Pistol)));
+	LogLine(FString::Printf(TEXT("小刀：伤害 %d ｜ 改造等级 %d ｜ 词条 %s"),
+		Run.GetKnifeDamage(), Run.GetWeaponModLevel(EWeaponTarget::Knife), *Run.GetAffixSummary(EWeaponTarget::Knife)));
+	LogLine(FString::Printf(TEXT("词条概率（占位）：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%"),
+		Core.Tuning.AffixCommonChance * 100.f, Core.Tuning.AffixRareChance * 100.f, Core.Tuning.AffixEpicChance * 100.f));
+	SetHint(TEXT("词条与武器改造信息已输出到 Output Log"), 3.f);
+}
+
+void ARougeGameMode::RougeReroll(int32 Weapon, int32 Slot)
+{
+	const EWeaponTarget W = Weapon == 2 ? EWeaponTarget::Knife : (Weapon == 1 ? EWeaponTarget::Pistol : EWeaponTarget::None);
+	if (W == EWeaponTarget::None || Slot < 1)
+	{
+		LogLine(TEXT("用法：RougeReroll <1=手枪|2=小刀> <词条槽从1起>"));
+		return;
+	}
+	FString Err;
+	if (!Run.RerollAffix(W, Slot - 1, &Err))
+	{
+		LogLine(FString::Printf(TEXT("重塑失败：%s"), *Err));
+		return;
+	}
+	LogLine(FString::Printf(TEXT("已重塑 %s 第 %d 条词条：%s"),
+		W == EWeaponTarget::Pistol ? TEXT("初始手枪") : TEXT("小刀"), Slot, *Run.GetAffixSummary(W)));
+	SetHint(TEXT("调试：词条已重塑"), 3.f);
+	RefreshUI();
 }

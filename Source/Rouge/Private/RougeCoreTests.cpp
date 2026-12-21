@@ -621,7 +621,7 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 }
 
 // =====================================================================
-// 7. 商店：购买扣款、涨价、刷新券、占位伤害提升、下一阶段开放、金币不足
+// 7. 商店（M3 口径）：全品类生效、扣款/涨价、刷新券、占位伤害、金币不足
 // =====================================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeShopBuyTest, "Rouge.Rules.ShopPurchasePriceAndTickets", GRougeTestFlags)
@@ -630,59 +630,86 @@ bool FRougeShopBuyTest::RunTest(const FString& Parameters)
 	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
 	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
 
-	const int32 PriceTicket = Core.ShopItems[FName(TEXT("SHOP_REFRESH_TICKET"))].Price;
-	const int32 GrowthTicket = Core.ShopItems[FName(TEXT("SHOP_REFRESH_TICKET"))].PriceGrowthPerPurchase;
-	const int32 PriceStat = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].Price;
-	const int32 GrowthStat = Core.ShopItems[FName(TEXT("SHOP_STAT_MAXHP"))].PriceGrowthPerPurchase;
+	const FName Ticket(TEXT("SHOP_REFRESH_TICKET"));
+	const FName Stat(TEXT("SHOP_STAT_MAXHP"));
+	const FName AffixPistol(TEXT("SHOP_AFFIX_PISTOL"));
+	const FName AffixKnife(TEXT("SHOP_AFFIX_KNIFE"));
+	const FName RiskItem(TEXT("SHOP_RISK_01"));
+	const int32 PriceTicket = Core.ShopItems[Ticket].Price;
+	const int32 GrowthTicket = Core.ShopItems[Ticket].PriceGrowthPerPurchase;
+	const int32 PriceStat = Core.ShopItems[Stat].Price;
+	const int32 GrowthStat = Core.ShopItems[Stat].PriceGrowthPerPurchase;
+	const int32 PriceAffix = Core.ShopItems[AffixPistol].Price;
+	const int32 GrowthAffix = Core.ShopItems[AffixPistol].PriceGrowthPerPurchase;
 
 	FRougeRun Run = MakeRun(Core, 5);
-	Run.AddGold(500);
+	Run.AddGold(1000);
 	Run.ShopStock.Reset();
-	Run.ShopStock.Add(FName(TEXT("SHOP_REFRESH_TICKET")));
-	Run.ShopStock.Add(FName(TEXT("SHOP_STAT_MAXHP")));
-	Run.ShopStock.Add(FName(TEXT("SHOP_AFFIX_KNIFE")));
-	Run.ShopStock.Add(FName(TEXT("SHOP_AFFIX_PISTOL")));
-	Run.ShopStock.Add(FName(TEXT("SHOP_RISK_01")));
+	Run.ShopStock.Add(Ticket);
+	Run.ShopStock.Add(Stat);
+	Run.ShopStock.Add(AffixKnife);
+	Run.ShopStock.Add(AffixPistol);
+	Run.ShopStock.Add(RiskItem);
 
-	// 武器需求判断（M2 占位）
-	TestTrue(TEXT("手枪已装备：手枪词条重塑可用"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_PISTOL"))));
-	TestFalse(TEXT("小刀未装备：小刀词条重塑不可用"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_KNIFE"))));
-	TestFalse(TEXT("未装备武器的小刀词条不会作为上架候选"), Run.CanItemAppearInStock(FName(TEXT("SHOP_AFFIX_KNIFE"))));
+	// M3：初始手枪与小刀在规则层都视为已装备，RequiresWeaponEquipped 校验生效
+	TestTrue(TEXT("手枪已装备：手枪词条重塑可用"), Run.HasWeaponForShopItem(AffixPistol));
+	TestTrue(TEXT("小刀已装备：小刀词条重塑可用"), Run.HasWeaponForShopItem(AffixKnife));
+	TestTrue(TEXT("小刀词条重塑可作为上架候选"), Run.CanItemAppearInStock(AffixKnife));
+	TestTrue(TEXT("M3 全品类开放（缓解品）"), FRougeRun::IsCategoryEnabled(EShopCategory::RiskMitigation));
+	TestFalse(TEXT("M2 阶段性口径可回归断言"), FRougeRun::IsCategoryEnabledInM2(EShopCategory::RiskMitigation));
 
+	// 缓解品：类别已开放，但未激活风险线时不可买
 	FString Reason;
-	TestFalse(TEXT("风险缓解剂：下一阶段开放不可买"), Run.BuyItem(FName(TEXT("SHOP_RISK_01")), &Reason));
-	TestTrue(TEXT("原因写明下一阶段开放"), Reason.Contains(TEXT("下一阶段开放")));
-	TestFalse(TEXT("手枪词条重塑：下一阶段开放不可买"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
-	TestTrue(TEXT("原因写明下一阶段开放（手枪）"), Reason.Contains(TEXT("下一阶段开放")));
-	TestFalse(TEXT("小刀词条重塑：未装备武器不可买"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_KNIFE")), &Reason));
-	TestFalse(TEXT("不在货架的商品不可买"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
-	TestEqual(TEXT("失败购买不扣金币"), Run.Gold, 500);
+	TestFalse(TEXT("未激活风险线时缓解品不可买"), Run.BuyItem(RiskItem, &Reason));
+	TestTrue(TEXT("原因写明风险线"), Reason.Contains(TEXT("风险线")));
 
-	// 买技能刷新券：扣 30、涨到 40、下一次三选一多 1 次刷新
-	TestTrue(TEXT("买技能刷新券"), Run.BuyItem(FName(TEXT("SHOP_REFRESH_TICKET")), &Reason));
-	TestEqual(TEXT("扣款正确"), Run.Gold, 500 - PriceTicket);
-	TestEqual(TEXT("价格按表上涨"), Run.GetItemPrice(FName(TEXT("SHOP_REFRESH_TICKET"))), PriceTicket + GrowthTicket);
+	// 词条重塑：M3 可买，购买后进入「选一条重塑」状态，价格按表递增
+	TestTrue(TEXT("手枪词条重塑可买"), Run.BuyItem(AffixPistol, &Reason));
+	TestEqual(TEXT("进入手枪词条重塑"), Run.PendingAffixWeapon, EWeaponTarget::Pistol);
+	TestEqual(TEXT("词条重塑价格递增"), Run.GetItemPrice(AffixPistol), PriceAffix + GrowthAffix);
+	Run.PendingAffixWeapon = EWeaponTarget::None;
+	TestTrue(TEXT("小刀词条重塑可买"), Run.BuyItem(AffixKnife, &Reason));
+	TestEqual(TEXT("进入小刀词条重塑"), Run.PendingAffixWeapon, EWeaponTarget::Knife);
+	Run.PendingAffixWeapon = EWeaponTarget::None;
+	TestFalse(TEXT("不在货架的商品不可买"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
+	TestEqual(TEXT("失败购买不扣金币"), Run.Gold, 1000 - PriceAffix * 2);
+
+	// 买技能刷新券：扣款、涨价、下一次三选一多 1 次刷新
+	TestTrue(TEXT("买技能刷新券"), Run.BuyItem(Ticket, &Reason));
+	TestEqual(TEXT("扣款正确"), Run.Gold, 1000 - PriceAffix * 2 - PriceTicket);
+	TestEqual(TEXT("价格按表上涨"), Run.GetItemPrice(Ticket), PriceTicket + GrowthTicket);
 	TestEqual(TEXT("刷新券累计 1"), Run.PendingBonusRefreshes, 1);
 
-	// 买基础数值提升：占位 +5% 手枪伤害（25 → round(26.25)=26）
+	// 买基础数值提升：占位 +5% 手枪伤害（含词条/改造的加算公式读表）
+	auto ExpectedDamage = [&Core](const FRougeRun& R) -> int32
+	{
+		float Mult = 1.f
+			+ Core.Tuning.StatBoostPistolDamagePct * R.StatBoostCount
+			+ Core.Tuning.WeaponModPistolDamagePct * R.GetWeaponModLevel(EWeaponTarget::Pistol);
+		for (const FRougeAffix& A : R.GetAffixes(EWeaponTarget::Pistol))
+		{
+			Mult += A.StatPct;
+		}
+		return FMath::RoundToInt(Core.Tuning.PistolDamage * Mult);
+	};
 	const int32 DmgBefore = Run.GetPistolDamage();
-	TestTrue(TEXT("买基础数值提升"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
-	TestEqual(TEXT("扣款正确（基础数值提升）"), Run.Gold, 500 - PriceTicket - PriceStat);
-	TestEqual(TEXT("手枪伤害按占位比例提升"), Run.GetPistolDamage(), FMath::RoundToInt(Core.Tuning.PistolDamage * (1.f + Core.Tuning.StatBoostPistolDamagePct)));
+	TestTrue(TEXT("买基础数值提升"), Run.BuyItem(Stat, &Reason));
+	TestEqual(TEXT("扣款正确（基础数值提升）"), Run.Gold, 1000 - PriceAffix * 2 - PriceTicket - PriceStat);
+	TestEqual(TEXT("手枪伤害按占位公式提升"), Run.GetPistolDamage(), ExpectedDamage(Run));
 	TestTrue(TEXT("伤害确实提高了"), Run.GetPistolDamage() > DmgBefore);
-	TestEqual(TEXT("基础数值提升涨价"), Run.GetItemPrice(FName(TEXT("SHOP_STAT_MAXHP"))), PriceStat + GrowthStat);
-	TestEqual(TEXT("已购次数 1"), Run.GetItemPurchaseCount(FName(TEXT("SHOP_STAT_MAXHP"))), 1);
+	TestEqual(TEXT("基础数值提升涨价"), Run.GetItemPrice(Stat), PriceStat + GrowthStat);
+	TestEqual(TEXT("已购次数 1"), Run.GetItemPurchaseCount(Stat), 1);
 
-	// 再买一次刷新券：40 金币，累计 2 张；再买一次伤害提升：伤害再加 5%
-	TestTrue(TEXT("第二次买刷新券"), Run.BuyItem(FName(TEXT("SHOP_REFRESH_TICKET")), &Reason));
+	// 再买一次刷新券与伤害提升：券累计 2 张、伤害两次叠加
+	TestTrue(TEXT("第二次买刷新券"), Run.BuyItem(Ticket, &Reason));
 	TestEqual(TEXT("刷新券累计 2"), Run.PendingBonusRefreshes, 2);
-	TestEqual(TEXT("刷新券价格再次上涨"), Run.GetItemPrice(FName(TEXT("SHOP_REFRESH_TICKET"))), PriceTicket + GrowthTicket * 2);
-	TestTrue(TEXT("第二次买基础数值提升"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
-	TestEqual(TEXT("伤害两次叠加"), Run.GetPistolDamage(), FMath::RoundToInt(Core.Tuning.PistolDamage * (1.f + 2.f * Core.Tuning.StatBoostPistolDamagePct)));
+	TestEqual(TEXT("刷新券价格再次上涨"), Run.GetItemPrice(Ticket), PriceTicket + GrowthTicket * 2);
+	TestTrue(TEXT("第二次买基础数值提升"), Run.BuyItem(Stat, &Reason));
+	TestEqual(TEXT("伤害两次叠加"), Run.GetPistolDamage(), ExpectedDamage(Run));
 
 	// 金币不足：按钮不可用并给出还差多少
 	Run.Gold = 10;
-	TestFalse(TEXT("金币不足买不了"), Run.BuyItem(FName(TEXT("SHOP_STAT_MAXHP")), &Reason));
+	TestFalse(TEXT("金币不足买不了"), Run.BuyItem(Stat, &Reason));
 	TestTrue(TEXT("原因写明金币不足"), Reason.Contains(TEXT("金币不足")));
 	TestEqual(TEXT("金币不足时金币不变"), Run.Gold, 10);
 
@@ -741,7 +768,7 @@ bool FRougeShopStockTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(TEXT("同一货架不重复上架同件商品"), !Seen.Contains(Id));
 				Seen.Add(Id);
-				TestFalse(TEXT("小刀词条重塑不会上架"), Id == FName(TEXT("SHOP_AFFIX_KNIFE")));
+				TestFalse(TEXT("未激活风险线时缓解品不上架"), Id == FName(TEXT("SHOP_RISK_01")));
 				TestTrue(TEXT("上架商品满足 CanItemAppearInStock"), R.CanItemAppearInStock(Id) || R.IsItemLocked(Id));
 			}
 			R.CloseShop();
@@ -850,6 +877,404 @@ bool FRougeAscendTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("跳到第 5 层"), Run.JumpToFloorIndex(Core.FloorOrder.Num() - 1, &Err));
 	TestFalse(TEXT("最后一层不能再上楼"), Run.AscendFloor(&Err));
 	TestTrue(TEXT("提示写明已是最后一层"), Err.Contains(TEXT("最后一层")));
+	return true;
+}
+
+// =====================================================================
+// M3 新增自动化测试（filter "Rouge." 一并运行）
+// =====================================================================
+
+namespace
+{
+	/** 找第一个满足 Flags 的技能 */
+	FName FindSkillBy(const FRougeCore& Core, bool bWantLethal, bool bWantExternal, EWeaponTarget WantWeapon)
+	{
+		for (const FName& Id : Core.SkillOrder)
+		{
+			const FSkillRow* Row = Core.FindSkill(Id);
+			if (!Row) { continue; }
+			if (bWantLethal && Row->GrantsLethalRisk) { return Id; }
+			if (bWantExternal && Row->IsExternalVersion) { return Id; }
+			if (WantWeapon != EWeaponTarget::None && Row->WeaponTarget == WantWeapon) { return Id; }
+		}
+		return NAME_None;
+	}
+}
+
+// ---- 10. 保底：计数、强制出现、触发清零、刷新不重置 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3PityTest, "Rouge.M3.PityTriggerAndRefresh", GRougeTestFlags)
+bool FRougeM3PityTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 42);
+	TestEqual(TEXT("开局保底计数 0"), Run.PityCounter, 0);
+	FString Err;
+	for (int32 i = 0; i < Core.Growth.PityInterval; ++i)
+	{
+		Run.AddXP(Run.GetXPToNextLevel());
+		TestTrue(TEXT("打开三选一"), Run.OpenDraft());
+		if (i < Core.Growth.PityInterval - 1)
+		{
+			TestEqual(TEXT("未到间隔时计数逐次 +1"), Run.PityCounter, i + 1);
+			TestFalse(TEXT("未到间隔不触发保底"), Run.Draft.bPityActive);
+			TestTrue(TEXT("结算三选一"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+		}
+	}
+
+	// 到达间隔：本次强制保底，触发后计数清零
+	TestTrue(TEXT("到达间隔触发保底"), Run.Draft.bPityActive);
+	TestTrue(TEXT("保底候选成功生成"), Run.Draft.bPitySatisfied);
+	TestEqual(TEXT("触发后计数清零"), Run.PityCounter, 0);
+	const FName PityArch = Run.GetPityArchetype();
+	const FSkillRow* R0 = Core.FindSkill(Run.Draft.Candidates[0].SkillId);
+	TestTrue(TEXT("1 号位技能存在"), R0 != nullptr);
+	if (R0)
+	{
+		TestEqual(TEXT("1 号位属于保底流派（专属）"), R0->ArchetypeId, PityArch);
+		TestFalse(TEXT("保底候选不是通用流派"), Core.IsGenericArchetype(R0->ArchetypeId));
+	}
+
+	// 刷新不重置计数；本次三选一仍强制保底
+	Run.PendingBonusRefreshes = 1;
+	FRougeRun R2 = MakeRun(Core, 43);
+	R2.PityCounter = Core.Growth.PityInterval;
+	R2.PendingBonusRefreshes = 1;
+	R2.PendingLevelUps = 1;
+	TestTrue(TEXT("带券打开保底三选一"), R2.OpenDraft());
+	TestEqual(TEXT("刷新次数 = 免费 + 券"), R2.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount + 1);
+	TestEqual(TEXT("保底触发后计数 0"), R2.PityCounter, 0);
+	TestTrue(TEXT("第一次刷新"), R2.RefreshDraft());
+	TestEqual(TEXT("刷新不重置保底计数"), R2.PityCounter, 0);
+	TestTrue(TEXT("刷新后仍强制保底"), R2.Draft.bPityActive);
+	const FSkillRow* RR = Core.FindSkill(R2.Draft.Candidates[0].SkillId);
+	TestTrue(TEXT("刷新后 1 号位仍是保底流派专属"), RR && RR->ArchetypeId == R2.GetPityArchetype());
+
+	// 再升级：计数从 0 重新累计
+	TestTrue(TEXT("结算保底三选一"), R2.ApplyDraftCandidate(0, NAME_None, &Err));
+	R2.AddXP(R2.GetXPToNextLevel());
+	TestTrue(TEXT("下一次升级开三选一"), R2.OpenDraft());
+	TestFalse(TEXT("不再触发保底"), R2.Draft.bPityActive);
+	TestEqual(TEXT("计数重新累计为 1"), R2.PityCounter, 1);
+	return true;
+}
+
+// ---- 11. 刷新倾向增幅器：只作用一次、用后消耗、公式读表 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3RefreshBoostTest, "Rouge.M3.RefreshBoostOnce", GRougeTestFlags)
+bool FRougeM3RefreshBoostTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	// 公式：主导基础权重 ×(1+bonus) → 归一化 → 超过 70% 才封顶
+	FRougeRun W;
+	W.Init(&Core, 1);
+	const FRougeSlotWeights Base = W.ComputeSlotWeights(true, true, true, 0.f);
+	const FRougeSlotWeights Boosted = W.ComputeSlotWeights(true, true, true, Core.Growth.RefreshDominantBonus);
+	const float RawDominant = Core.Growth.BaseWeightDominant * (1.f + Core.Growth.RefreshDominantBonus);
+	const float RawTotal = RawDominant + Core.Growth.BaseWeightGeneric + Core.Growth.BaseWeightOther;
+	TestTrue(TEXT("增幅后主导权重 = 归一化后的放大值"), NearF(Boosted.Dominant, RawDominant / RawTotal));
+	TestTrue(TEXT("增幅确实提高主导权重"), Boosted.Dominant > Base.Dominant);
+	TestTrue(TEXT("增幅后合计仍为 1"), NearF(Boosted.Sum(), 1.f));
+	TestTrue(TEXT("未超过封顶时不封顶"), Boosted.Dominant <= Core.Growth.DominantWeightCap);
+
+	FRougeRun Run = MakeRun(Core, 7);
+	Run.PendingBonusRefreshes = 1;
+	Run.AddXP(Run.GetXPToNextLevel());
+	TestTrue(TEXT("打开三选一"), Run.OpenDraft());
+	TestEqual(TEXT("开局无增幅"), Run.Draft.SlotWeightDominantBonus, 0.f);
+	Run.PendingRefreshBoosts = 1;
+	TestTrue(TEXT("第一次刷新"), Run.RefreshDraft());
+	TestTrue(TEXT("增幅器作用于下一次刷新"), NearF(Run.Draft.SlotWeightDominantBonus, Core.Growth.RefreshDominantBonus));
+	TestEqual(TEXT("增幅器用后消耗"), Run.PendingRefreshBoosts, 0);
+	if (Run.Draft.RefreshesLeft > 0)
+	{
+		TestTrue(TEXT("第二次刷新"), Run.RefreshDraft());
+		TestTrue(TEXT("只作用一次：再刷新恢复 0"), NearF(Run.Draft.SlotWeightDominantBonus, 0.f));
+	}
+	return true;
+}
+
+// ---- 12. 通用流派独立计数：不进六选一、不改主导、不激活风险线 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3GenericTest, "Rouge.M3.GenericIndependentCount", GRougeTestFlags)
+bool FRougeM3GenericTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 11);
+	const FName GenericArch(TEXT("ARCH_GENERIC"));
+	TestTrue(TEXT("通用流派标记正确"), Core.IsGenericArchetype(GenericArch));
+	for (const FName& Id : Run.GetStarterCandidates())
+	{
+		const FSkillRow* Row = Core.FindSkill(Id);
+		TestTrue(TEXT("六选一候选存在"), Row != nullptr);
+		if (Row)
+		{
+			TestFalse(TEXT("六选一不含通用流派技能"), Core.IsGenericArchetype(Row->ArchetypeId));
+		}
+	}
+
+	const FName GenericSkill = FindNormalPoolSkill(Core, GenericArch, false, TArray<FName>());
+	TestFalse(TEXT("找到通用流派普通池技能"), GenericSkill.IsNone());
+	const FName GenericWeaponSkill = FindSkillBy(Core, false, false, EWeaponTarget::Pistol);
+	TestFalse(TEXT("找到武器改造技能"), GenericWeaponSkill.IsNone());
+
+	const FName DominantBefore = Run.GetDominantArchetype();
+	Run.Library.Add({GenericSkill, 2});
+	TestEqual(TEXT("通用技能计入独立计数（占格）"), Run.GetGenericCount(), 2);
+	TestEqual(TEXT("通用技能不改变主导流派"), Run.GetDominantArchetype(), DominantBefore);
+	TestFalse(TEXT("通用技能不激活风险线"), Run.IsRiskLineActive());
+	const float RiskBefore = Run.RiskValue;
+	Run.NotifySkillAcquired(GenericSkill);
+	TestTrue(TEXT("通用技能不修改风险刻度"), NearF(Run.RiskValue, RiskBefore));
+
+	const FSkillRow* WeaponRow = Core.FindSkill(GenericWeaponSkill);
+	if (WeaponRow && Core.IsGenericArchetype(WeaponRow->ArchetypeId))
+	{
+		Run.Library.Add({GenericWeaponSkill, 1});
+		TestEqual(TEXT("通用武器改造也计入通用计数"), Run.GetGenericCount(), 3);
+	}
+	TestEqual(TEXT("保底流派仍取初始流派（未受通用影响）"), Run.GetPityArchetype(), DominantBefore);
+	return true;
+}
+
+// ---- 13. 外援版入池、非主导致命技能不入池、不产生第二致命线 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3ExternalVersionTest, "Rouge.M3.ExternalVersionPool", GRougeTestFlags)
+bool FRougeM3ExternalVersionTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	const FName Lethal = FindSkillBy(Core, true, false, EWeaponTarget::None);
+	const FName External = FindSkillBy(Core, false, true, EWeaponTarget::None);
+	TestFalse(TEXT("找到致命技能"), Lethal.IsNone());
+	TestFalse(TEXT("找到外援版技能"), External.IsNone());
+	const FSkillRow* LethalRow = Core.FindSkill(Lethal);
+	const FSkillRow* ExternalRow = Core.FindSkill(External);
+	TestTrue(TEXT("致命技能带 GrantsLethalRisk"), LethalRow && LethalRow->GrantsLethalRisk);
+	TestTrue(TEXT("外援版不带 GrantsLethalRisk"), ExternalRow && !ExternalRow->GrantsLethalRisk);
+	TestTrue(TEXT("外援版属另一流派"), ExternalRow && LethalRow && ExternalRow->ArchetypeId != LethalRow->ArchetypeId);
+
+	int32 SawExternal = 0;
+	for (int32 Seed = 0; Seed < 120; ++Seed)
+	{
+		FRougeRun R = MakeRun(Core, 1000 + Seed);
+		R.PendingLevelUps = 1;
+		if (!R.OpenDraft()) { AddError(TEXT("样本三选一打开失败")); continue; }
+		for (const FRougeDraftCandidate& C : R.Draft.Candidates)
+		{
+			TestFalse(TEXT("非主导流派的致命技能不入池"), C.SkillId == Lethal);
+			const FSkillRow* Row = Core.FindSkill(C.SkillId);
+			if (Row && Row->GrantsLethalRisk)
+			{
+				TestEqual(TEXT("致命技能只能属主导流派"), Row->ArchetypeId, R.GetDominantArchetype());
+			}
+			if (C.SkillId == External) { ++SawExternal; }
+		}
+	}
+	TestTrue(TEXT("样本中出现外援版入池"), SawExternal > 0);
+
+	// 外援版不产生第二致命线
+	FRougeRun D = MakeRun(Core, 5);
+	D.NotifySkillAcquired(Lethal);
+	TestTrue(TEXT("首个致命技能激活风险线"), D.IsRiskLineActive());
+	const FName FirstLine = D.ActiveRiskLineId;
+	D.NotifySkillAcquired(External);
+	TestEqual(TEXT("外援版不产生第二条致命线"), D.ActiveRiskLineId, FirstLine);
+	TestEqual(TEXT("风险线表只有一条占位线"), Core.RiskLines.Num(), 1);
+	return true;
+}
+
+// ---- 14. 风险线激活、增长、阈值与缓解品 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3RiskLineTest, "Rouge.M3.RiskLineAndMitigation", GRougeTestFlags)
+bool FRougeM3RiskLineTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 9);
+	TestFalse(TEXT("开局未激活风险线"), Run.IsRiskLineActive());
+	TestFalse(TEXT("开局无风险刻度"), Run.GetActiveRiskLine() != nullptr);
+	const FName Lethal = FindSkillBy(Core, true, false, EWeaponTarget::None);
+	TestFalse(TEXT("找到致命技能"), Lethal.IsNone());
+
+	Run.NotifySkillAcquired(Lethal);
+	TestTrue(TEXT("获得首个致命技能激活风险线"), Run.IsRiskLineActive());
+	const FRiskLineRow* Line = Run.GetActiveRiskLine();
+	TestTrue(TEXT("风险线读表成功"), Line != nullptr);
+	TestEqual(TEXT("风险线为表中唯一行"), Run.ActiveRiskLineId, FName(TEXT("RISK_03")));
+	if (!Line) { return true; }
+	TestTrue(TEXT("初始风险值取调参表"), NearF(Run.RiskValue, Core.Tuning.RiskGainOnAcquire));
+	TestTrue(TEXT("阈值关系读表"), Line->WarningThreshold < Line->FatalThreshold && Line->FatalThreshold <= Line->MaxValue);
+	TestFalse(TEXT("初始未到警告线"), Run.IsRiskWarning());
+
+	Run.AddRisk(Line->WarningThreshold);
+	TestTrue(TEXT("达到警告线"), Run.IsRiskWarning());
+	TestFalse(TEXT("未到致命线"), Run.IsRiskFatal());
+
+	// 缓解品稳定上架并降低风险值
+	Run.AddGold(1000);
+	Run.OpenShop();
+	TestTrue(TEXT("缓解品稳定上架"), Run.ShopStock.Contains(Line->MitigationShopItemId));
+	const float Before = Run.RiskValue;
+	FString Reason;
+	TestTrue(TEXT("可购买缓解品"), Run.BuyItem(Line->MitigationShopItemId, &Reason));
+	TestTrue(TEXT("缓解品按调参表降低风险"), NearF(Run.RiskValue, FMath::Max(0.f, Before - Core.Tuning.RiskMitigationAmount)));
+	TestFalse(TEXT("缓解后退出警告"), Run.IsRiskWarning());
+
+	Run.AddRisk(Line->MaxValue);
+	TestTrue(TEXT("达到致命值"), Run.IsRiskFatal());
+	TestTrue(TEXT("风险值不超过上限"), NearF(Run.RiskValue, Line->MaxValue));
+	Run.NotifySkillAcquired(Lethal);
+	TestEqual(TEXT("再次获得致命技能仍是同一条线"), Run.ActiveRiskLineId, FName(TEXT("RISK_03")));
+	return true;
+}
+
+// ---- 15. 商店全品类：被动槽限购与硬上限、增幅器、武器前置、缓解品 ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3ShopAllTest, "Rouge.M3.ShopAllCategories", GRougeTestFlags)
+bool FRougeM3ShopAllTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	for (const TPair<FName, FShopItemRow>& Pair : Core.ShopItems)
+	{
+		TestTrue(TEXT("表里每个商品类别都在 M3 开放"), FRougeRun::IsCategoryEnabled(Pair.Value.Category));
+	}
+
+	FRougeRun Run = MakeRun(Core, 13);
+	Run.AddGold(5000);
+	Run.ShopStock.Reset();
+	Run.ShopStock.Add(FName(TEXT("SHOP_PASSIVE_SLOT")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_REFRESH_BOOST")));
+	Run.ShopStock.Add(FName(TEXT("SHOP_AFFIX_PISTOL")));
+
+	const int32 CapBefore = Run.PassiveCap;
+	FString Reason;
+	TestTrue(TEXT("被动槽扩展可买"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
+	TestEqual(TEXT("只加被动容量"), Run.PassiveCap, FMath::Min(CapBefore + Core.Tuning.PassiveSlotIncrement, Run.GetPassiveCapHard()));
+	TestEqual(TEXT("不改技能库占格上限"), Run.LibraryCap, Core.Growth.LibraryCapDefault);
+	TestEqual(TEXT("不改主动上限"), Run.ActiveCap, Core.Growth.ActiveCapDefault);
+	TestTrue(TEXT("被动容量不突破硬上限"), Run.PassiveCap <= Run.GetPassiveCapHard());
+	TestTrue(TEXT("占格硬上限读表"), Run.GetPassiveCapHard() <= Core.Growth.LibraryCapHard);
+	TestFalse(TEXT("被动槽每局限购 1 次"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
+	TestTrue(TEXT("原因写明限购"), Reason.Contains(TEXT("限购")));
+
+	TestTrue(TEXT("刷新倾向增幅器可买"), Run.BuyItem(FName(TEXT("SHOP_REFRESH_BOOST")), &Reason));
+	TestEqual(TEXT("增幅器累计 1"), Run.PendingRefreshBoosts, 1);
+	TestTrue(TEXT("武器词条重塑可买（武器前置满足）"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
+	TestEqual(TEXT("进入手枪词条重塑"), Run.PendingAffixWeapon, EWeaponTarget::Pistol);
+
+	// RequiresWeaponEquipped 判定：初始手枪/小刀已装备，副武器/道具未装备
+	TestTrue(TEXT("初始手枪视为已装备"), Run.IsWeaponEquipped(EWeaponTarget::Pistol));
+	TestTrue(TEXT("小刀视为已装备"), Run.IsWeaponEquipped(EWeaponTarget::Knife));
+	TestFalse(TEXT("副武器未装备"), Run.IsWeaponEquipped(EWeaponTarget::Secondary));
+	TestEqual(TEXT("商品行名映射到手枪"), Run.GetWeaponForShopItem(FName(TEXT("SHOP_AFFIX_PISTOL"))), EWeaponTarget::Pistol);
+	TestEqual(TEXT("商品行名映射到小刀"), Run.GetWeaponForShopItem(FName(TEXT("SHOP_AFFIX_KNIFE"))), EWeaponTarget::Knife);
+	TestTrue(TEXT("手枪词条重塑满足武器前置"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_PISTOL"))));
+	TestTrue(TEXT("小刀词条重塑满足武器前置"), Run.HasWeaponForShopItem(FName(TEXT("SHOP_AFFIX_KNIFE"))));
+	return true;
+}
+
+// ---- 16. 初始武器改造与词条重塑（概率、锁定、价格递增） ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3WeaponAffixTest, "Rouge.M3.WeaponModAndAffix", GRougeTestFlags)
+bool FRougeM3WeaponAffixTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	const FName PistolMod = FindSkillBy(Core, false, false, EWeaponTarget::Pistol);
+	const FName KnifeMod = FindSkillBy(Core, false, false, EWeaponTarget::Knife);
+	TestFalse(TEXT("找到手枪改造技能"), PistolMod.IsNone());
+	TestFalse(TEXT("找到小刀改造技能"), KnifeMod.IsNone());
+	// 表中带 WeaponTarget 的流派数（配置数据是否覆盖每个流派，见 M3 报告待确认）
+	TSet<FName> ModArchetypes;
+	for (const FName& Id : Core.SkillOrder)
+	{
+		const FSkillRow* Row = Core.FindSkill(Id);
+		if (Row && (Row->WeaponTarget == EWeaponTarget::Pistol || Row->WeaponTarget == EWeaponTarget::Knife))
+		{
+			ModArchetypes.Add(Row->ArchetypeId);
+		}
+	}
+	TestTrue(TEXT("表中至少存在武器改造技能"), ModArchetypes.Num() > 0);
+
+	FRougeRun Run = MakeRun(Core, 17);
+	const int32 Dmg0 = Run.GetPistolDamage();
+	Run.Library.Add({PistolMod, 2});
+	TestEqual(TEXT("手枪改造等级读库"), Run.GetWeaponModLevel(EWeaponTarget::Pistol), 2);
+	TestTrue(TEXT("手枪改造提升伤害"), Run.GetPistolDamage() > Dmg0);
+	Run.Library.Add({KnifeMod, 3});
+	TestEqual(TEXT("小刀改造等级读库"), Run.GetWeaponModLevel(EWeaponTarget::Knife), 3);
+
+	TestEqual(TEXT("初始词条槽数读调参表"), Run.PistolAffixes.Num(), Core.Tuning.AffixSlotsPerWeapon);
+	TestTrue(TEXT("词条概率合计为 1"), NearF(Core.Tuning.AffixCommonChance + Core.Tuning.AffixRareChance + Core.Tuning.AffixEpicChance, 1.f));
+	FString Err;
+	TestTrue(TEXT("重塑第 1 条成功"), Run.RerollAffix(EWeaponTarget::Pistol, 0, &Err));
+	TestTrue(TEXT("另一条自动锁定"), Run.GetAffixes(EWeaponTarget::Pistol)[1].bLocked);
+	TestFalse(TEXT("已锁定的词条不可重塑"), Run.RerollAffix(EWeaponTarget::Pistol, 1, &Err));
+	TestTrue(TEXT("失败原因写明锁定"), Err.Contains(TEXT("锁定")));
+	TestTrue(TEXT("切换锁定状态"), Run.ToggleAffixLock(EWeaponTarget::Pistol, 1, &Err));
+	TestTrue(TEXT("解锁后可重塑"), Run.RerollAffix(EWeaponTarget::Pistol, 1, &Err));
+	TestTrue(TEXT("重塑后另一条自动锁定"), Run.GetAffixes(EWeaponTarget::Pistol)[0].bLocked);
+	TestFalse(TEXT("下标越界失败"), Run.RerollAffix(EWeaponTarget::Pistol, 99, &Err));
+
+	// 词条重塑价格递增：连续购买后价格按表上涨
+	FRougeRun Shop = MakeRun(Core, 18);
+	Shop.AddGold(5000);
+	Shop.ShopStock.Reset();
+	Shop.ShopStock.Add(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	const FShopItemRow* AffixRow = Core.ShopItems.Find(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	const int32 P0 = Shop.GetItemPrice(FName(TEXT("SHOP_AFFIX_PISTOL")));
+	FString Reason;
+	TestTrue(TEXT("第一次买词条重塑"), Shop.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
+	TestEqual(TEXT("价格递增"), Shop.GetItemPrice(FName(TEXT("SHOP_AFFIX_PISTOL"))), P0 + (AffixRow ? AffixRow->PriceGrowthPerPurchase : 0));
+	return true;
+}
+
+// ---- 17. M1–M2 关键链路回归（六选一 / 三选一 / 占格 / 楼层 / 商店） ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeM3RegressionTest, "Rouge.M3.RegressionM2", GRougeTestFlags)
+bool FRougeM3RegressionTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
+
+	FRougeRun Run = MakeRun(Core, 31);
+	TestEqual(TEXT("六选一 6 个"), Run.GetStarterCandidates().Num(), 6);
+	TestEqual(TEXT("初始库 1 条"), Run.Library.Num(), 1);
+	TestEqual(TEXT("初始占 1 格"), Run.GetSlotsUsed(), 1);
+	TestEqual(TEXT("初始楼层 F01"), Run.GetFloorId(), FName(TEXT("F01")));
+	TestEqual(TEXT("初始波次 1"), Run.WaveIndex, 1);
+	TestEqual(TEXT("F01 第 1 波敌人 8 只"), Core.FindWave(FName(TEXT("F01")), 1)->EnemyCount, 8);
+
+	Run.AddXP(Run.GetXPToNextLevel());
+	TestTrue(TEXT("升级开三选一"), Run.OpenDraft());
+	TestEqual(TEXT("三选一 3 个候选"), Run.Draft.Candidates.Num(), 3);
+	TestEqual(TEXT("免费刷新次数读表"), Run.Draft.RefreshesLeft, Core.Growth.FreeRefreshCount);
+	const FRougeSlotWeights W = Run.ComputeSlotWeights(true, true, true, 0.f);
+	TestTrue(TEXT("三桶权重合计 1"), NearF(W.Sum(), 1.f));
+	FString Err;
+	TestTrue(TEXT("选中候选"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+	TestTrue(TEXT("占格不超硬上限"), Run.GetSlotsUsed() <= Core.Growth.LibraryCapHard);
+	TestTrue(TEXT("主动不超硬上限"), Run.GetActiveCount() <= Core.Growth.ActiveCapHard);
+
+	TestTrue(TEXT("确认上楼"), Run.AscendFloor(&Err));
+	TestEqual(TEXT("切到 F02"), Run.GetFloorId(), FName(TEXT("F02")));
+	TestEqual(TEXT("波次重置 1"), Run.WaveIndex, 1);
+
+	Run.AddGold(500);
+	Run.OpenShop();
+	TestTrue(TEXT("商店按调参表上架"), Run.ShopStock.Num() > 0);
 	return true;
 }
 

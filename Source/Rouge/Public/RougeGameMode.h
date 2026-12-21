@@ -27,6 +27,7 @@ enum class ERougeOverlay : uint8
 	StarterChooser, // 开局六选一
 	Draft,          // 升级三选一
 	Shop,           // 层末商店
+	AffixReroll,    // M3：武器词条重塑子界面（选一条重塑 / 锁定另一条）
 	Death           // 失败结算
 };
 
@@ -57,6 +58,10 @@ public:
 	FName GetPendingReplaceSkillId() const { return PendingReplaceSkillId; }
 	const FString& GetHintMessage() const { return HintMessage; }
 	const FString& GetShopMessage() const { return ShopMessage; }
+	const FString& GetAffixMessage() const { return AffixMessage; }
+	bool IsRiskFatalDeath() const { return bRiskFatalDeath; }
+	bool IsRiskWarningActive() const { return Run.IsRiskWarning(); }
+	EWeaponTarget GetPendingAffixWeapon() const { return Run.PendingAffixWeapon; }
 	int32 GetWaveEnemiesToSpawn() const { return WaveEnemiesToSpawn; }
 	int32 GetWaveEnemiesSpawned() const { return WaveEnemiesSpawned; }
 	int32 GetAliveEnemyCount() const { return ActiveEnemies.Num(); }
@@ -78,6 +83,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_ShopRequestAscend();
 	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_ShopConfirmAscend();
 	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_ShopCancelAscend();
+	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_AffixRerollPick(int32 Index);
+	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_AffixRerollToggleLock(int32 Index);
+	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_AffixRerollBack();
 	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_RestartRun();
 
 	// ---- 玩法入口（角色 / 敌人调用） ----
@@ -103,6 +111,13 @@ public:
 	UFUNCTION(Exec) void RougeAscend();
 	UFUNCTION(Exec) void RougeHurt(int32 Amount);
 	UFUNCTION(Exec) void RougeRestart();
+	// ---- M3 新增调试指令 ----
+	UFUNCTION(Exec) void RougeRisk();                       // 打印风险线 / 风险值 / 阈值
+	UFUNCTION(Exec) void RougeSetRisk(float Value);         // 设置风险值（可触发警告/致命反馈）
+	UFUNCTION(Exec) void RougeBoost();                      // 直接给 1 个刷新倾向增幅器
+	UFUNCTION(Exec) void RougePity();                       // 把保底计数设为间隔，下次升级必触发保底
+	UFUNCTION(Exec) void RougeAffix();                      // 打印初始手枪 / 小刀词条与伤害
+	UFUNCTION(Exec) void RougeReroll(int32 Weapon, int32 Slot); // 1=手枪 2=小刀；词条槽从 1 起
 
 private:
 	// ---- 流程 ----
@@ -121,6 +136,9 @@ private:
 	void OpenDraftFromPending();
 	void OnDraftFinished();
 	void OpenShopOverlay();
+	void OpenAffixRerollOverlay();
+	void HandleRiskTick(float DeltaSeconds);
+	void TriggerRiskFatalDeath();
 	void ReloadLevel();
 
 	// ---- 数据 ----
@@ -150,6 +168,11 @@ private:
 	FString HintMessage;
 	float HintTimeLeft = 0.f;
 	FString ShopMessage;
+	FString AffixMessage;
+	/** 本次阵亡是否由风险达到致命值触发（用于结算界面区分标题） */
+	bool bRiskFatalDeath = false;
+	/** 警告反馈只提示一次，避免每帧刷屏 */
+	bool bRiskWarningNotified = false;
 
 	// ---- 场地锚点（优先从关卡中带标签的方块读取；读不到用 M1 布局默认值） ----
 	FVector SpawnPoints[3] = { FVector(650.f, 380.f, 0.f), FVector(-100.f, -500.f, 0.f), FVector(-450.f, 470.f, 0.f) };
