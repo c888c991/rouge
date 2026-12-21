@@ -39,6 +39,8 @@ void ARougeGameMode::BeginPlay()
 		UIWidget = CreateWidget<URougeUIWidget>(PC, URougeUIWidget::StaticClass());
 		if (UIWidget)
 		{
+			// 允许界面持有输入焦点，否则弹窗时焦点会留在编辑器/视口，鼠标点不到按钮
+			UIWidget->SetIsFocusable(true);
 			UIWidget->InitForGameMode(this);
 			UIWidget->AddToViewport(10);
 		}
@@ -161,9 +163,14 @@ void ARougeGameMode::ApplyInputMode()
 	else
 	{
 		PC->SetShowMouseCursor(true);
-		FInputModeGameAndUI Mode;
+		// 弹窗期间只让界面接收输入，并显式把 Slate 焦点交给占位界面；
+		// 否则 PIE 内嵌视口下焦点会留在编辑器控件上，鼠标点击被编辑器吃掉。
+		FInputModeUIOnly Mode;
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		Mode.SetHideCursorDuringCapture(false);
+		if (UIWidget)
+		{
+			Mode.SetWidgetToFocus(UIWidget->TakeWidget());
+		}
 		PC->SetInputMode(Mode);
 		PC->SetPause(true);
 	}
