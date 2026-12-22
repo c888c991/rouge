@@ -89,7 +89,7 @@
 | FloorId | 必须存在于楼层表 |
 | WaveIndex | 从 1 开始连续 |
 | EnemyCount | 必须 > 0 |
-| EliteCount / EliteChance | 精英数量与出现概率 |
+| EliteCount / EliteChance | 精英最低数量与逐只出现概率，抽取后随机补足下限，包含在总数中（M4 暂定） |
 | SpawnGroup | 刷怪点分组 |
 | GoldDropChance | 击杀掉金币概率 |
 
@@ -132,7 +132,7 @@
 | MinMainAisleWidth | 200 | 主通道最小净宽 |
 | StairStepCount / StairStepRise / StairStepRun | 16 / 20 / 25 | 楼梯台阶数 / 单级高 / 单级进深 |
 | StairWidth | 200 | 楼梯宽度 |
-| PlayerWalkSpeed / PlayerJumpZVelocity / MouseSensitivity | 600 / 420 / 1.0 | 玩家移速 / 跳跃初速 / 鼠标灵敏度倍率 |
+| PlayerWalkSpeed / PlayerJumpZVelocity / MouseSensitivity | 600 / 364 / 1.0 | 玩家移速 / 跳跃初速 / 鼠标灵敏度倍率 |
 | HintDuration | 8.0 | 屏幕占位提示文字停留秒数（上楼触发区提示等） |
 | PlayerMaxHP | 100 | 玩家生命上限（M2 占位） |
 | PistolDamage / PistolFireInterval / PistolRange | 25 / 0.25 / 3000 | 占位手枪单发伤害 / 射击间隔（秒）/ 射程（厘米）（M2） |
@@ -156,7 +156,42 @@
 | AffixCommonChance / AffixRareChance / AffixEpicChance | 0.70 / 0.25 / 0.05 | 词条重塑占位概率表（合计 1，M3） |
 | AffixCommonStatPct / AffixRareStatPct / AffixEpicStatPct | 0.05 / 0.10 / 0.20 | 各稀有度词条效果强度（按武器伤害加算比例，M3） |
 | WeaponModPistolDamagePct / WeaponModKnifeDamagePct | 0.10 / 0.10 | 每个 `WeaponTarget` 技能等级提供的初始武器伤害加成（M3；小刀在 M4 挥砍接入后生效） |
-| KnifeDamage | 20 | 占位小刀基础伤害（M3 词条/改造数值占位，M4 挥砍接入后使用） |
+| KnifeDamage | 20 | 占位小刀基础伤害（M4 挥砍） |
+| MagazineSize | 12 | 弹匣容量，发（M4 占位） |
+| ReloadTime | 1.3 | 换弹秒数，备用弹不限（M4 占位） |
+| PistolSpread | 0.65 | 散布半角，度（M4 占位） |
+| PistolKick | 9 | 枪口回弹角度（M4 占位） |
+| SwapTime | 0.32 | 切换秒数（M4 占位） |
+| KnifeRange | 185 | 刀的触及距离，厘米（M4 占位） |
+| KnifeHalfAngle | 48 | 挥砍半角，度（M4 占位） |
+| KnifeWindup | 0.16 | 挥刀至命中秒数（M4 占位） |
+| KnifeRecovery | 0.32 | 挥刀后恢复秒数（M4 占位） |
+| AttackWindup | 0.65 | 敌人出手预警秒数（M4 占位） |
+| HitStun | 0.14 | 受击硬直秒数（M4 占位） |
+| DeathTime | 0.35 | 血花和墙屑消失秒数（M4 占位） |
+| EliteHealthScale | 2.5 | 精英生命倍率（M4 占位） |
+| EliteDamageScale | 1.75 | 精英伤害倍率（M4 占位） |
+| FeedbackTime | 0.32 | 命中与受伤提示秒数（M4 占位） |
+| SpawnRetryLimit | 5 | 连续生成失败上限（M4 占位） |
+| MoveAcceleration | 3800 | 起步加速度 cm/s²（M4.5） |
+| MoveBrake | 2900 | 地面刹车 cm/s²（M4.5） |
+| WalkBob | 0.65 | 镜头起伏 cm，0 关闭（M4.5） |
+| StrideLength | 310 | 左右脚一周期距离 cm（M4.5） |
+| CameraKick | 0.85 | 开火镜头上扬度数，0 关闭（M4.5） |
+| FlashSeconds | 0.065 | 枪口闪光秒数（M4.5） |
+| ImpactPush | 16 | 受击位移 cm（M4.5） |
+| EnemySpacing | 76 | 敌人中心间距 cm（M4.5） |
+| ChipLifetime | 1.1 | 碎块寿命秒数（M4.5） |
+| MarkLifetime | 24 | 弹孔寿命秒数（M4.5） |
+| MaxChips | 96 | 同屏碎块上限（M4.5） |
+| MaxMarks | 40 | 弹孔上限（M4.5） |
+| CombatVolume | 0.65 | 战斗音量，0 静音（M4.5） |
+| JumpGravityScale | 1.35 | 角色重力倍率（M4.5 复测） |
+| JumpAirControl | 0.32 | 空中转向系数，0 到 1（M4.5 复测） |
+| LandingDip | 2.4 | 落地镜头下沉上限 cm（M4.5 复测） |
+| LandingDuration | 0.18 | 落地缓冲秒数（M4.5 复测） |
+| GroundGrip | 5 | 地面转向摩擦（M4.5 复测） |
+| EnemyRepathTime | 0.45 | 追击路线复查间隔秒数（M4.5 复测） |
 
 规则：恰好 1 行且 RowName 为 `Default`；所有长度与速度字段 > 0；`EnemySpawnScatter ≥ 0`；台阶数 ≥ 1；矮掩体高度 < 全高掩体高度；`ShopStockCount` / `ShopLockCount` ≥ 1；M3 新增的整数容量/词条槽字段 ≥ 1；`PassiveCapDefault ≤ PassiveCapHard`；`AffixSlotsPerWeapon ≥ 2`；三种词条概率非负且合计为 1。
 

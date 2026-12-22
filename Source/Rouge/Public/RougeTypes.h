@@ -357,7 +357,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 
 	/** 玩家跳跃初速度 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float PlayerJumpZVelocity = 420.f;
+	float PlayerJumpZVelocity = 364.f;
 
 	/** 鼠标灵敏度倍率 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -514,6 +514,146 @@ struct FGreyboxTuningRow : public FTableRowBase
 	/** 占位小刀基础伤害（M4 挥砍接入后使用） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float KnifeDamage = 20.f;
+
+	/** 弹匣容量，发 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MagazineSize = 12;
+
+	/** 换弹秒数，备用弹不限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ReloadTime = 1.3f;
+
+	/** 散布半角，度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PistolSpread = 0.65f;
+
+	/** 枪口回弹角度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float PistolKick = 9.f;
+
+	/** 切换秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float SwapTime = 0.32f;
+
+	/** 刀的触及距离，厘米 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float KnifeRange = 185.f;
+
+	/** 挥砍半角，度 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float KnifeHalfAngle = 48.f;
+
+	/** 挥刀至命中秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float KnifeWindup = 0.16f;
+
+	/** 挥刀后恢复秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float KnifeRecovery = 0.32f;
+
+	/** 敌人出手预警秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float AttackWindup = 0.65f;
+
+	/** 受击硬直秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float HitStun = 0.14f;
+
+	/** 血花和墙屑消失秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float DeathTime = 0.35f;
+
+	/** 精英生命倍率 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EliteHealthScale = 2.5f;
+
+	/** 精英伤害倍率 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EliteDamageScale = 1.75f;
+
+	/** 命中与受伤提示秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FeedbackTime = 0.32f;
+
+	/** 连续生成失败上限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 SpawnRetryLimit = 5;
+
+	/** 起步加速度 cm/s² */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MoveAcceleration = 3800.f;
+
+	/** 地面刹车 cm/s² */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MoveBrake = 2900.f;
+
+	/** 镜头起伏 cm，0 关闭 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float WalkBob = 0.65f;
+
+	/** 左右脚一周期距离 cm */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float StrideLength = 310.f;
+
+	/** 开火镜头上扬度数，0 关闭 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float CameraKick = 0.85f;
+
+	/** 枪口闪光秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FlashSeconds = 0.065f;
+
+	/** 受击位移 cm */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ImpactPush = 16.f;
+
+	/** 敌人中心间距 cm */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemySpacing = 76.f;
+
+	/** 碎块寿命秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float ChipLifetime = 1.1f;
+
+	/** 弹孔寿命秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float MarkLifetime = 24.f;
+
+	/** 同屏碎块上限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MaxChips = 96;
+
+	/** 弹孔上限 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	int32 MaxMarks = 40;
+
+	/** 战斗音量，0 静音 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float CombatVolume = 0.65f;
+
+	/** 角色重力倍率 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float JumpGravityScale = 1.35f;
+
+	/** 空中转向系数，0 到 1 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float JumpAirControl = 0.32f;
+
+	/** 落地镜头下沉上限 cm */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float LandingDip = 2.4f;
+
+	/** 落地缓冲秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float LandingDuration = 0.18f;
+
+	/** 地面转向摩擦 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float GroundGrip = 5.f;
+
+	/** 追击路线复查间隔秒数 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float EnemyRepathTime = 0.45f;
 };
 
 /** DT_RiskLine：风险资源/致命线 */

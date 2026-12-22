@@ -64,6 +64,15 @@ EXPECTED_COLUMNS = {
         "AffixEpicChance", "AffixCommonStatPct", "AffixRareStatPct",
         "AffixEpicStatPct", "WeaponModPistolDamagePct", "WeaponModKnifeDamagePct",
         "KnifeDamage",
+        "MagazineSize", "ReloadTime", "PistolSpread", "PistolKick",
+        "SwapTime", "KnifeRange", "KnifeHalfAngle", "KnifeWindup",
+        "KnifeRecovery", "AttackWindup", "HitStun", "DeathTime",
+        "EliteHealthScale", "EliteDamageScale", "FeedbackTime", "SpawnRetryLimit",
+        "MoveAcceleration", "MoveBrake", "WalkBob", "StrideLength",
+        "CameraKick", "FlashSeconds", "ImpactPush", "EnemySpacing",
+        "ChipLifetime", "MarkLifetime", "MaxChips", "MaxMarks",
+        "CombatVolume", "JumpGravityScale", "JumpAirControl", "LandingDip",
+        "LandingDuration", "GroundGrip", "EnemyRepathTime",
     ],
 }
 
@@ -363,12 +372,19 @@ def check_greybox_tuning(rows):
         "RiskGainPerSecond", "RiskGainOnAcquire", "RiskMitigationAmount",
         "AffixCommonStatPct", "AffixRareStatPct", "AffixEpicStatPct",
         "WeaponModPistolDamagePct", "WeaponModKnifeDamagePct", "KnifeDamage",
+        "ReloadTime", "PistolSpread", "PistolKick", "SwapTime",
+        "KnifeRange", "KnifeHalfAngle", "KnifeWindup", "KnifeRecovery",
+        "AttackWindup", "HitStun", "DeathTime", "EliteHealthScale",
+        "EliteDamageScale", "FeedbackTime",
+        "MoveAcceleration", "MoveBrake", "StrideLength", "FlashSeconds",
+        "ImpactPush", "EnemySpacing", "ChipLifetime", "MarkLifetime",
+        "JumpGravityScale", "LandingDuration", "GroundGrip", "EnemyRepathTime",
     ]
     for column in positive_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)
         if value <= 0:
             err(f"DT_GreyboxTuning.{column}={value}，必须大于 0")
-    non_negative_float = ["EnemySpawnScatter"]
+    non_negative_float = ["EnemySpawnScatter", "WalkBob", "CameraKick", "CombatVolume", "JumpAirControl", "LandingDip"]
     for column in non_negative_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)
         if value < 0:
@@ -376,11 +392,19 @@ def check_greybox_tuning(rows):
     steps = as_int(row["StairStepCount"], "DT_GreyboxTuning", name, "StairStepCount")
     if steps < 1:
         err(f"DT_GreyboxTuning.StairStepCount={steps}，必须 >= 1")
-    for column in ["ShopStockCount", "ShopLockCount"]:
+    if float(row["PistolSpread"]) >= 90 or float(row["KnifeHalfAngle"]) > 90:
+        err("手枪散布须小于90度，刀半角至多90度")
+    if min(float(row["EliteHealthScale"]), float(row["EliteDamageScale"])) <= 1:
+        err("精英倍率须大于1")
+    for column in ["ShopStockCount", "ShopLockCount", "MagazineSize", "SpawnRetryLimit", "MaxChips", "MaxMarks"]:
         value = as_int(row[column], "DT_GreyboxTuning", name, column)
         if value < 1:
             err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
 
+    if float(row["JumpAirControl"]) > 1:
+        err("JumpAirControl 不能超过 1")
+    if float(row["CombatVolume"]) > 1 or int(row["MaxChips"]) > 512 or int(row["MaxMarks"]) > 256:
+        err("音量至多1，碎块至多512，弹孔至多256")
     low = as_float(row["CoverLowHeight"], "DT_GreyboxTuning", name, "CoverLowHeight")
     high = as_float(row["CoverHighHeight"], "DT_GreyboxTuning", name, "CoverHighHeight")
     if low >= high:

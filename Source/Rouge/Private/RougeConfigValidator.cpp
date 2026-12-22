@@ -471,6 +471,49 @@ bool URougeConfigValidator::ValidateGreyboxTuning(const UDataTable* TuningTable,
 	CheckPositive(Row->WeaponModPistolDamagePct, TEXT("WeaponModPistolDamagePct"));
 	CheckPositive(Row->WeaponModKnifeDamagePct, TEXT("WeaponModKnifeDamagePct"));
 	CheckPositive(Row->KnifeDamage, TEXT("KnifeDamage"));
+	CheckPositiveInt(Row->MagazineSize, TEXT("MagazineSize"));
+	CheckPositive(Row->ReloadTime, TEXT("ReloadTime"));
+	CheckPositive(Row->PistolSpread, TEXT("PistolSpread"));
+	CheckPositive(Row->PistolKick, TEXT("PistolKick"));
+	CheckPositive(Row->SwapTime, TEXT("SwapTime"));
+	CheckPositive(Row->KnifeRange, TEXT("KnifeRange"));
+	CheckPositive(Row->KnifeHalfAngle, TEXT("KnifeHalfAngle"));
+	CheckPositive(Row->KnifeWindup, TEXT("KnifeWindup"));
+	CheckPositive(Row->KnifeRecovery, TEXT("KnifeRecovery"));
+	CheckPositive(Row->AttackWindup, TEXT("AttackWindup"));
+	CheckPositive(Row->HitStun, TEXT("HitStun"));
+	CheckPositive(Row->DeathTime, TEXT("DeathTime"));
+	CheckPositive(Row->EliteHealthScale, TEXT("EliteHealthScale"));
+	CheckPositive(Row->EliteDamageScale, TEXT("EliteDamageScale"));
+	CheckPositive(Row->FeedbackTime, TEXT("FeedbackTime"));
+	CheckPositiveInt(Row->SpawnRetryLimit, TEXT("SpawnRetryLimit"));
+	CheckPositive(Row->MoveAcceleration, TEXT("MoveAcceleration"));
+	CheckPositive(Row->MoveBrake, TEXT("MoveBrake"));
+	CheckPositive(Row->StrideLength, TEXT("StrideLength"));
+	CheckPositive(Row->FlashSeconds, TEXT("FlashSeconds"));
+	CheckPositive(Row->ImpactPush, TEXT("ImpactPush"));
+	CheckPositive(Row->EnemySpacing, TEXT("EnemySpacing"));
+	CheckPositive(Row->ChipLifetime, TEXT("ChipLifetime"));
+	CheckPositive(Row->MarkLifetime, TEXT("MarkLifetime"));
+	CheckPositiveInt(Row->MaxChips, TEXT("MaxChips"));
+	CheckPositiveInt(Row->MaxMarks, TEXT("MaxMarks"));
+	CheckPositive(Row->JumpGravityScale, TEXT("JumpGravityScale"));
+	CheckPositive(Row->LandingDuration, TEXT("LandingDuration"));
+	CheckPositive(Row->GroundGrip, TEXT("GroundGrip"));
+	CheckPositive(Row->EnemyRepathTime, TEXT("EnemyRepathTime"));
+	if (Row->JumpAirControl < 0 || Row->JumpAirControl > 1 || Row->LandingDip < 0)
+	{
+		AddError(OutErrors, TEXT("空中控制须在 0 到 1，落地缓冲幅度不可为负"));
+	}
+	if (Row->WalkBob < 0 || Row->CameraKick < 0 || Row->CombatVolume < 0 || Row->CombatVolume > 1 ||
+		Row->MaxChips > 512 || Row->MaxMarks > 256)
+	{
+		AddError(OutErrors, TEXT("起伏和后坐不能为负，音量须在0到1，碎块和弹孔上限分别为512和256"));
+	}
+	if (Row->PistolSpread >= 90.f || Row->KnifeHalfAngle > 90.f || Row->EliteHealthScale <= 1.f || Row->EliteDamageScale <= 1.f)
+	{
+		AddError(OutErrors, TEXT("手枪散布须小于90度，刀半角至多90度，精英倍率须大于1"));
+	}
 
 	CheckPositiveInt(Row->PassiveCapDefault, TEXT("PassiveCapDefault"));
 	CheckPositiveInt(Row->PassiveCapHard, TEXT("PassiveCapHard"));

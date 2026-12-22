@@ -199,9 +199,21 @@ void URougeUIWidget::BuildStaticUI()
 	}
 	HintBorder->SetVisibility(ESlateVisibility::Collapsed);
 
+	Reticle = MakeText(TEXT("+"), 30, ColText, true);
+	WeaponText = MakeText(TEXT(""), 24, ColText, true);
+	for (UTextBlock* Label : {Reticle.Get(), WeaponText.Get()})
+	{
+		Label->SetShadowOffset(FVector2D(1,1));
+		Label->SetShadowColorAndOpacity(FLinearColor::Black);
+		auto* PanelSlot = RootCanvas->AddChildToCanvas(Label);
+		PanelSlot->SetAutoSize(true);
+		PanelSlot->SetAnchors(FAnchors(.5f, Label == Reticle ? .5f : 1.f));
+		PanelSlot->SetAlignment(FVector2D(.5,.5));
+		PanelSlot->SetPosition(FVector2D(0, Label == Reticle ? 0 : -88));
+	}
 	// ---- 底部操作说明 ----
 	UBorder* HelpBorder = MakeTextPanel(
-		TEXT("WASD 移动 ｜ 鼠标转向 ｜ 空格跳跃 ｜ 左键射击 ｜ Tab 开关技能库"),
+		TEXT("WASD 移动 ｜ 鼠标转向 ｜ 空格跳跃 ｜ 1 手枪  2 小刀 ｜ 左键攻击 ｜ R 换弹 ｜ Tab 技能库"),
 		20, ColDim, false, FLinearColor(0.f, 0.f, 0.f, 0.45f));
 	HelpBorder->SetPadding(FMargin(20.f, 7.f));
 	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HelpBorder))
@@ -343,6 +355,28 @@ void URougeUIWidget::UpdateHudTexts()
 	const FRougeCore& Core = GM->GetCore();
 	const ERougePhase Phase = GM->GetPhase();
 	const ERougeOverlay Ov = GM->GetOverlay();
+	const auto AimVisibility = Ov == ERougeOverlay::None ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+	Reticle->SetVisibility(AimVisibility);
+	WeaponText->SetVisibility(AimVisibility);
+	Reticle->SetText(FText::FromString(GM->HitTarget() ? TEXT("×") : TEXT("+")));
+	const float Bloom = GM->GetAction() == ECombatAction::Shot ? 1.f - GM->ActionProgress() : 0.f;
+	Reticle->SetRenderScale(FVector2D(1.f + .42f * Bloom + (GM->KilledTarget() ? .55f : 0.f)));
+	Reticle->SetColorAndOpacity(FSlateColor(GM->KilledTarget() ? FLinearColor(1,.17,.03) : GM->HitTarget() ? ColOk : ColText));
+	FString WeaponLabel = GM->HasKnife() ? FString(TEXT("小刀")) :
+		FString::Printf(TEXT("手枪  %d / %d"), GM->GetAmmo(), Core.Tuning.MagazineSize);
+	switch (GM->GetAction())
+	{
+	case ECombatAction::Swap: WeaponLabel += TEXT("   切换中"); break;
+	case ECombatAction::Reload: WeaponLabel += TEXT("   换弹中"); break;
+	case ECombatAction::Swing: WeaponLabel += TEXT("   挥砍"); break;
+	case ECombatAction::Recover:
+	case ECombatAction::Shot: WeaponLabel += TEXT("   恢复中"); break;
+	default: WeaponLabel += !GM->HasKnife() && !GM->GetAmmo() ? TEXT("   R 换弹") : TEXT("   就绪"); break;
+	}
+	if (GM->KilledTarget()) WeaponLabel += TEXT("   击杀");
+	if (GM->TookDamage()) WeaponLabel += TEXT("   受伤");
+	WeaponText->SetColorAndOpacity(FSlateColor(GM->TookDamage() ? FLinearColor(1,.12,.08) : ColText));
+	WeaponText->SetText(FText::FromString(WeaponLabel));
 
 	if (!Core.bValid)
 	{
@@ -393,8 +427,8 @@ void URougeUIWidget::UpdateHudTexts()
 				Run.RiskValue, Risk->MaxValue, Risk->WarningThreshold, Risk->FatalThreshold);
 		}
 		HudLine4->SetText(FText::FromString(FString::Printf(
-			TEXT("通用计数 %d ｜ 保底 %d/%d ｜ 手枪伤害 %d ｜ 被动 %d/%d%s"),
-			Run.GetGenericCount(), Run.PityCounter, Core.Growth.PityInterval, Run.GetPistolDamage(),
+			TEXT("通用计数 %d ｜ 保底 %d/%d ｜ 当前伤害 %d ｜ 被动 %d/%d%s"),
+			Run.GetGenericCount(), Run.PityCounter, Core.Growth.PityInterval, GM->HasKnife() ? Run.GetKnifeDamage() : Run.GetPistolDamage(),
 			Run.GetPassiveCount(), Run.PassiveCap, *RiskText)));
 
 		FString Status;

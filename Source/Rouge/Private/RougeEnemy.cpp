@@ -1,110 +1,86 @@
 #include "RougeEnemy.h"
-
 #include "RougeGameMode.h"
-
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "GameFramework/Pawn.h"
+#include "AIController.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "RougeShapes.h"
+#include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
-
-namespace
-{
-	/** 引擎自带圆柱（半径 50、高 100） */
-	const TCHAR* EnemyMeshPath = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
-
-	/** 灰盒纯色材质（带 Color 向量参数） */
-	const TCHAR* ColorMaterialPath = TEXT("/Game/Greybox/Materials/M_GreyboxColor.M_GreyboxColor");
-
-	/** 敌人占位颜色：亮红 */
-	const FLinearColor EnemyColor(0.95f, 0.10f, 0.08f, 1.f);
-}
 
 ARougeEnemy::ARougeEnemy()
 {
 	PrimaryActorTick.bCanEverTick = true;
-
-	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
-	SetRootComponent(Mesh);
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(EnemyMeshPath);
-	if (CylinderFinder.Succeeded())
-	{
-		Mesh->SetStaticMesh(CylinderFinder.Object);
-	}
-
-	Mesh->SetMobility(EComponentMobility::Movable);
-
-	// 碰撞：只挡 Visibility（供左键射线命中）与 WorldStatic（供自身移动扫掠被墙/掩体挡住）；
-	// 忽略 Pawn / WorldDynamic，避免敌人互相卡死或把玩家顶住。
-	Mesh->SetCollisionObjectType(ECC_WorldDynamic);
-	Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-	Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-	Mesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-	Mesh->SetGenerateOverlapEvents(false);
-	Mesh->SetCastShadow(false);
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+	bUseControllerRotationYaw = false;
+	auto* Capsule = GetCapsuleComponent();
+	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Capsule->SetCollisionObjectType(ECC_Pawn);
+	Capsule->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Capsule->SetGenerateOverlapEvents(false);
+	Capsule->SetCanEverAffectNavigation(false);
+	Capsule->CanCharacterStepUpOn = ECB_No;
+	GetCharacterMovement()->bUseRVOAvoidance = true;
+	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
+	Body->SetupAttachment(Capsule);
 }
 
-void ARougeEnemy::InitEnemy(
-	ARougeGameMode* InGameMode,
-	int32 InMaxHP,
-	float InMoveSpeed,
-	int32 InContactDamage,
-	float InAttackInterval,
-	float InAttackRange,
-	float InRadius,
-	float InHalfHeight)
+void ARougeEnemy::InitEnemy(ARougeGameMode* Mode, bool bElite)
 {
-	GameMode = InGameMode;
-	HP = FMath::Max(1, InMaxHP);
-	MaxHP = HP;
-	MoveSpeed = InMoveSpeed;
-	ContactDamage = InContactDamage;
-	AttackInterval = FMath::Max(0.05f, InAttackInterval);
-	AttackRange = InAttackRange;
-	HalfHeight = FMath::Max(1.f, InHalfHeight);
-	AttackCooldown = 0.f;
-	bDead = false;
-
-	// 圆柱原始半径 50、半高 50 → 缩放到目标半径与半高
-	const float Radius = FMath::Max(1.f, InRadius);
-	if (Mesh)
+	GameMode = Mode;
+	bHeavy = bElite;
+	const auto& T = Mode->GetCore().Tuning;
+	MaxHP = FMath::RoundToInt(T.EnemyMaxHP * (bElite ? T.EliteHealthScale : 1.f));
+	HP = MaxHP;
+	ContactDamage = FMath::RoundToInt(T.EnemyContactDamage * (bElite ? T.EliteDamageScale : 1.f));
+	GetCapsuleComponent()->SetCapsuleSize(T.EnemyCapsuleRadius, T.EnemyCapsuleHalfHeight);
+	auto* Movement = GetCharacterMovement();
+	Movement->MaxWalkSpeed = T.EnemyMoveSpeed;
+	Movement->AvoidanceConsiderationRadius = T.EnemySpacing * 3;
+	Movement->MaxStepHeight = FMath::Max(Movement->MaxStepHeight, T.StairStepRise);
+	Movement->UpdateNavAgent(*GetCapsuleComponent());
+	LastFeet = GetNavAgentLocation();
+	const double Width = T.EnemyCapsuleRadius / 35.0;
+	Body->SetRelativeScale3D(FVector(Width, Width, T.EnemyCapsuleHalfHeight / 90.0));
+	Armor = bElite ? FLinearColor(1.f, .48f, .02f) : FLinearColor(.85f, .045f, .025f);
+	const FLinearColor Dark(.055f, .065f, .09f);
+	using RougeShapes::Box;
+	Chest = Box(Body, TEXT("Chest"), {0,0,21}, {33, bElite ? 56. : 44., 57}, Armor);
+	Box(Body, TEXT("Helmet"), {0,0,69}, {32,32,36}, Dark);
+	Box(Body, TEXT("Visor"), {17,0,71}, {4,28,8}, Armor);
+	Box(Body, TEXT("Belt"), {0,0,-12}, {30,42,13}, Dark);
+	Box(Body, TEXT("LeftLeg"), {4,-12,-54}, {23,17,72}, Dark);
+	Box(Body, TEXT("RightLeg"), {-4,12,-54}, {23,17,72}, Dark);
+	Box(Body, TEXT("LeftArm"), {6,-30,19}, {19,14,54}, Dark, 18);
+	Arm = Box(Body, TEXT("StrikeArm"), {12,30,22}, {60,16,17}, Dark, -55);
+	if (bElite)
 	{
-		Mesh->SetRelativeScale3D(FVector(Radius / 50.f, Radius / 50.f, HalfHeight / 50.f));
-
-		UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, ColorMaterialPath);
-		if (BaseMaterial)
-		{
-			if (!DynamicMaterial)
-			{
-				DynamicMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-			}
-			if (DynamicMaterial)
-			{
-				DynamicMaterial->SetVectorParameterValue(TEXT("Color"), EnemyColor);
-				Mesh->SetMaterial(0, DynamicMaterial);
-			}
-		}
+		Box(Body, TEXT("LeftPlate"), {0,-32,47}, {41,25,24}, Armor);
+		Box(Body, TEXT("RightPlate"), {0,32,47}, {41,25,24}, Armor);
+		Box(Body, TEXT("Crest"), {0,0,87}, {35,9,12}, Armor);
 	}
 }
 
-void ARougeEnemy::ApplyHit(int32 Damage)
+void ARougeEnemy::ApplyHit(int32 Damage, FVector Direction)
 {
-	if (bDead)
-	{
-		return;
-	}
-	HP -= FMath::Max(0, Damage);
-	UE_LOG(LogTemp, Verbose, TEXT("敌人 %s 受击 %d，剩余血量 %d/%d"), *GetName(), Damage, HP, MaxHP);
+	if (HP <= 0 || !GameMode.IsValid()) return;
+	HP -= Damage;
+	Windup = 0;
+	StopChasing();
+	Stun = GameMode->GetCore().Tuning.HitStun;
+	Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(4,3,2));
+	Arm->SetRelativeLocationAndRotation({12,30,22}, FRotator(-55,0,0));
+	const float Push = GameMode->GetCore().Tuning.ImpactPush * (bHeavy ? .5f : 1.f);
+	AddActorWorldOffset(Direction.GetSafeNormal2D() * Push, true);
+	Body->SetRelativeRotation(FRotator(18,0,0));
 	if (HP <= 0)
 	{
-		bDead = true;
-		if (ARougeGameMode* GM = GameMode.Get())
-		{
-			GM->NotifyEnemyKilled(this);
-		}
+		SetActorEnableCollision(false);
+		Body->SetVisibility(false, true);
+		GameMode->NotifyEnemyKilled(this);
 		Destroy();
 	}
 }
@@ -112,61 +88,79 @@ void ARougeEnemy::ApplyHit(int32 Damage)
 void ARougeEnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (bDead)
-	{
-		return;
-	}
-	ARougeGameMode* GM = GameMode.Get();
-	if (!GM)
-	{
-		return;
-	}
-	// 弹窗暂停（六选一/三选一/商店/结算）或非战斗阶段：不移动不攻击
-	if (GM->GetOverlay() != ERougeOverlay::None || GM->GetPhase() != ERougePhase::Combat)
-	{
-		return;
-	}
+	auto* GM = GameMode.Get();
+	if (!GM || GM->GetOverlay() != ERougeOverlay::None) return;
+	const auto& T = GM->GetCore().Tuning;
 	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!Player)
+	if (!Player || GM->GetPhase() != ERougePhase::Combat) return;
+	Cooldown = FMath::Max(0.f, Cooldown - DeltaSeconds);
+	if (Stun > 0)
 	{
-		return;
+		Stun -= DeltaSeconds;
+		if (Stun > 0) return;
+		Body->SetRelativeRotation(FRotator::ZeroRotator);
+		Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(Armor));
 	}
-
-	const FVector Loc = GetActorLocation();
-	const FVector PlayerLoc = Player->GetActorLocation();
-	const FVector2D Delta(PlayerLoc.X - Loc.X, PlayerLoc.Y - Loc.Y);
-	const float Dist = Delta.Size();
-
-	if (AttackCooldown > 0.f)
+	const FVector Here = GetActorLocation();
+	const FVector Target = Player->GetActorLocation();
+	const FVector Delta = Target - Here;
+	SetActorRotation(FRotator(0, Delta.Rotation().Yaw, 0));
+	const bool bInReach = Delta.Size() <= T.EnemyAttackRange &&
+		!GetWorld()->LineTraceTestByObjectType(Here, Target, FCollisionObjectQueryParams(ECC_WorldStatic));
+	if (Windup > 0)
 	{
-		AttackCooldown -= DeltaSeconds;
-	}
-
-	// 进入攻击距离：停下并按间隔造成接触伤害
-	if (Dist <= AttackRange)
-	{
-		if (AttackCooldown <= 0.f)
+		Windup -= DeltaSeconds;
+		if (Windup <= 0)
 		{
-			GM->DamagePlayer(ContactDamage);
-			AttackCooldown = AttackInterval;
+			Cooldown = T.EnemyAttackInterval;
+			Arm->SetRelativeLocationAndRotation({42,30,30}, FRotator::ZeroRotator);
+			Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(Armor));
+			if (bInReach) GM->DamagePlayer(ContactDamage);
 		}
 		return;
 	}
-
-	if (Dist > KINDA_SMALL_NUMBER)
+	if (Cooldown < T.EnemyAttackInterval - T.HitStun)
 	{
-		const FVector Dir(Delta.X / Dist, Delta.Y / Dist, 0.f);
-		const FVector Step = Dir * MoveSpeed * DeltaSeconds;
-		// 分轴移动 + 扫掠：被墙/掩体挡住时可沿墙滑动（M2 占位，M4 换正式寻路）
-		AddActorWorldOffset(FVector(Step.X, 0.f, 0.f), true);
-		AddActorWorldOffset(FVector(0.f, Step.Y, 0.f), true);
-		// 保持贴地高度（不做重力，避免被扫掠推离地面）
-		FVector NewLoc = GetActorLocation();
-		if (!FMath::IsNearlyEqual(NewLoc.Z, HalfHeight, 0.5f))
-		{
-			NewLoc.Z = HalfHeight;
-			SetActorLocation(NewLoc);
-		}
+		Arm->SetRelativeLocationAndRotation({12,30,22}, FRotator(-55,0,0));
 	}
+	if (bInReach)
+	{
+		StopChasing();
+		if (Cooldown <= 0)
+		{
+			Windup = T.AttackWindup;
+			Arm->SetRelativeLocationAndRotation({5,30,60}, FRotator(75,0,0));
+			Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(1,.9,.08));
+		}
+		return;
+	}
+	Chase(*Player, DeltaSeconds);
+}
+
+void ARougeEnemy::StopChasing()
+{
+	if (auto* AI = Cast<AAIController>(GetController()))
+	{
+		if (AI->GetMoveStatus() != EPathFollowingStatus::Idle) AI->StopMovement();
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	RepathRemaining = 0;
+}
+
+void ARougeEnemy::Chase(const APawn& Player, float DeltaSeconds)
+{
+	auto* AI = Cast<AAIController>(GetController());
+	if (!AI) return;
+	RepathRemaining -= DeltaSeconds;
+	if (RepathRemaining > 0) return;
+	const auto& T = GameMode->GetCore().Tuning;
+	RepathRemaining = T.EnemyRepathTime;
+	const FVector Feet = GetNavAgentLocation();
+	const FVector Goal = GameMode->ApproachPoint(this, Player.GetNavAgentLocation());
+	const bool bStalled = FVector::Dist2D(Feet, LastFeet) < T.EnemyCapsuleRadius * .25f;
+	LastFeet = Feet;
+	if (!bStalled && AI->GetMoveStatus() == EPathFollowingStatus::Moving &&
+		FVector::Dist(LastGoal, Goal) < T.EnemyCapsuleRadius * .5f) return;
+	LastGoal = Goal;
+	AI->MoveToLocation(Goal, 5.f, false, true, true, true);
 }

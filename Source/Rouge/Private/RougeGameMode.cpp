@@ -1,6 +1,9 @@
 #include "RougeGameMode.h"
 
 #include "RougeEnemy.h"
+#include "NavigationSystem.h"
+#include "RougeCombat.h"
+#include "RougeFeedback.h"
 #include "RougeUIWidget.h"
 #include "GreyboxBlock.h"
 #include "GreyboxCharacter.h"
@@ -31,7 +34,9 @@ void ARougeGameMode::BeginPlay()
 
 	const int32 Seed = static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffffULL);
 	Run.Init(&Core, Seed);
-
+	Ammo = Core.Tuning.MagazineSize;
+	Feedback = GetWorld()->SpawnActor<ARougeFeedback>();
+	Feedback->Initialize(Core.Tuning);
 	ResolveLevelAnchors();
 
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
@@ -223,8 +228,19 @@ void ARougeGameMode::Tick(float DeltaSeconds)
 			SpawnTimer -= DeltaSeconds;
 			if (SpawnTimer <= 0.f)
 			{
-				SpawnOneEnemy();
-				++WaveEnemiesSpawned;
+				if (SpawnOneEnemy())
+				{
+					++WaveEnemiesSpawned;
+					FailedSpawns = 0;
+				}
+				else if (++FailedSpawns >= Core.Tuning.SpawnRetryLimit)
+				{
+					SetHint(TEXT("敌人生成失败，请重新开始并检查刷怪口"), 0.f);
+					Phase = ERougePhase::GameOver;
+					ClearAllEnemies();
+					SetOverlay(ERougeOverlay::Death);
+					return;
+				}
 				SpawnTimer = FMath::Max(0.05f, Core.Tuning.EnemySpawnInterval);
 			}
 		}
@@ -285,7 +301,9 @@ void ARougeGameMode::StartWave(int32 InWaveIndex)
 		return;
 	}
 	Run.WaveIndex = InWaveIndex;
-	WaveEnemiesToSpawn = WaveRow->EnemyCount;
+	ElitePlan = RougeCombat::PlanWave(*WaveRow, Run.Rng);
+	WaveEnemiesToSpawn = ElitePlan.Num();
+	FailedSpawns = 0;
 	WaveEnemiesSpawned = 0;
 	SpawnTimer = 0.f;
 	IntermissionTimer = 0.f;
@@ -315,39 +333,62 @@ void ARougeGameMode::HandleWaveCleared()
 	RefreshUI();
 }
 
-void ARougeGameMode::SpawnOneEnemy()
+bool ARougeGameMode::SpawnOneEnemy()
 {
-	UWorld* W = GetWorld();
-	const FWaveRow* WaveRow = Run.GetWaveRow();
-	if (!W || !WaveRow)
+	const auto* Wave = Run.GetWaveRow();
+	if (!Wave || !ElitePlan.IsValidIndex(WaveEnemiesSpawned)) return false;
+	const auto& T = Core.Tuning;
+	FVector Loc = ResolveSpawnLocation(Wave->SpawnGroup);
+	// 胶囊底端留出扫掠余量。贴在地面上生成会阻断水平移动。
+	constexpr double FloorClearance = 2.0;
+	Loc.Z += T.EnemyCapsuleHalfHeight + FloorClearance;
+	const float Angle = Run.Rng.FRandRange(0, 2 * PI);
+	const float Scatter = Run.Rng.FRandRange(0, T.EnemySpawnScatter);
+	const FVector Offset(FMath::Cos(Angle) * Scatter, FMath::Sin(Angle) * Scatter, 0);
+	const auto Shape = FCollisionShape::MakeCapsule(T.EnemyCapsuleRadius + 1, T.EnemyCapsuleHalfHeight);
+	auto Blocked = [&](const FVector& Point)
 	{
-		return;
-	}
-	const FVector Base = ResolveSpawnLocation(WaveRow->SpawnGroup);
-	const float Scatter = FMath::Max(0.f, Core.Tuning.EnemySpawnScatter);
-	const float Angle = Run.Rng.FRandRange(0.f, 2.f * PI);
-	const float Radius = Run.Rng.FRandRange(0.f, Scatter);
-	const float HalfHeight = FMath::Max(1.f, Core.Tuning.EnemyCapsuleHalfHeight);
-	const FVector Loc(Base.X + FMath::Cos(Angle) * Radius, Base.Y + FMath::Sin(Angle) * Radius, HalfHeight);
+		return GetWorld()->OverlapAnyTestByObjectType(Point, FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic), Shape);
+	};
+	if (!Blocked(Loc + Offset)) Loc += Offset;
+	else if (Blocked(Loc)) return false;
 
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	ARougeEnemy* Enemy = W->SpawnActor<ARougeEnemy>(ARougeEnemy::StaticClass(), Loc, FRotator::ZeroRotator, Params);
-	if (!Enemy)
-	{
-		LogLine(TEXT("错误：敌人生成失败"));
-		return;
-	}
-	Enemy->InitEnemy(
-		this,
-		FMath::RoundToInt(Core.Tuning.EnemyMaxHP),
-		Core.Tuning.EnemyMoveSpeed,
-		FMath::RoundToInt(Core.Tuning.EnemyContactDamage),
-		Core.Tuning.EnemyAttackInterval,
-		Core.Tuning.EnemyAttackRange,
-		Core.Tuning.EnemyCapsuleRadius,
-		Core.Tuning.EnemyCapsuleHalfHeight);
+	auto* Enemy = GetWorld()->SpawnActor<ARougeEnemy>(ARougeEnemy::StaticClass(), Loc, FRotator::ZeroRotator);
+	if (!Enemy) return false;
+	Enemy->InitEnemy(this, ElitePlan[WaveEnemiesSpawned]);
 	ActiveEnemies.Add(Enemy);
+	return true;
+}
+
+FVector ARougeGameMode::ApproachPoint(const ARougeEnemy* Self, const FVector& TargetFeet) const
+{
+	const FVector Feet = Self->GetNavAgentLocation();
+	const auto& T = Core.Tuning;
+	const double Radius = T.EnemyAttackRange - T.EnemyCapsuleRadius * .5;
+	const FVector Outward = (Feet - TargetFeet).GetSafeNormal2D();
+	auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!Nav || Outward.IsNearlyZero() || FVector::Dist2D(Feet, TargetFeet) > T.EnemyAttackRange * 3)
+	{
+		return TargetFeet;
+	}
+
+	// 优先占据靠近自己的攻击位置，受阻时向左右寻找空位。
+	for (int32 Sector : {0, 1, -1, 2, -2, 3, -3, 4})
+	{
+		const FVector Candidate = TargetFeet + Outward.RotateAngleAxis(45.f * Sector, FVector::UpVector) * Radius;
+		FNavLocation Projected;
+		if (!Nav->ProjectPointToNavigation(Candidate, Projected, FVector(T.EnemyCapsuleRadius, T.EnemyCapsuleRadius, T.EnemyCapsuleHalfHeight))) continue;
+		if (FVector::Dist(Projected.Location, TargetFeet) > T.EnemyAttackRange) continue;
+		const FVector Height(0,0,T.EnemyCapsuleHalfHeight);
+		if (GetWorld()->LineTraceTestByObjectType(Projected.Location + Height, TargetFeet + Height, FCollisionObjectQueryParams(ECC_WorldStatic))) continue;
+		const bool bOccupied = ActiveEnemies.ContainsByPredicate([&](const ARougeEnemy* Other)
+		{
+			return Other != Self && FVector::Dist(Other->GetNavAgentLocation(), Projected.Location) < T.EnemySpacing;
+		});
+		if (!bOccupied) return Projected.Location;
+	}
+	return TargetFeet;
 }
 
 void ARougeGameMode::ClearAllEnemies()
@@ -365,14 +406,14 @@ void ARougeGameMode::ClearAllEnemies()
 
 void ARougeGameMode::NotifyEnemyKilled(ARougeEnemy* Enemy)
 {
-	ActiveEnemies.Remove(Enemy);
+	if (!ActiveEnemies.Remove(Enemy)) return;
 	++KillsThisRun;
 
 	const FWaveRow* WaveRow = Run.GetWaveRow();
 	Run.AddXP(FMath::RoundToInt(Core.Tuning.XpPerKill));
-	if (WaveRow && Run.Rng.FRand() < WaveRow->GoldDropChance)
+	if (WaveRow)
 	{
-		Run.AddGold(FMath::RoundToInt(Core.Tuning.EnemyGoldDropAmount));
+		Run.AddGold(RougeCombat::RollGold(*WaveRow, Core.Tuning, Run.Rng));
 	}
 
 	// 升级：立刻暂停并弹三选一（多次升级按队列逐个弹）
@@ -383,41 +424,107 @@ void ARougeGameMode::NotifyEnemyKilled(ARougeEnemy* Enemy)
 	}
 }
 
-void ARougeGameMode::TryPlayerFire(const FVector& Start, const FVector& Dir)
+void ARougeGameMode::BeginAction(ECombatAction NewAction, float Seconds)
 {
-	if (Overlay != ERougeOverlay::None || !Core.bValid || Run.IsPlayerDead())
-	{
-		return;
-	}
-	if (Phase == ERougePhase::NotStarted || Phase == ERougePhase::GameOver)
-	{
-		return;
-	}
-	UWorld* W = GetWorld();
-	if (!W)
-	{
-		return;
-	}
-	const float Now = W->GetTimeSeconds();
-	if (Now < NextFireTime)
-	{
-		return;
-	}
-	NextFireTime = Now + FMath::Max(0.02f, Core.Tuning.PistolFireInterval);
+	Action = NewAction;
+	Remaining = ActionDuration = Seconds;
+}
 
-	const FVector End = Start + Dir.GetSafeNormal() * Core.Tuning.PistolRange;
-	FCollisionQueryParams Params(FName(TEXT("RougePistolTrace")), false);
-	if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0))
+void ARougeGameMode::UpdateWeapon(float Dt, const FVector& Start, const FVector& Dir,
+	EWeaponTarget Select, bool bReload, bool bAttack)
+{
+	if (Overlay != ERougeOverlay::None || !Core.bValid || Phase == ERougePhase::NotStarted || Phase == ERougePhase::GameOver) return;
+	const auto& T = Core.Tuning;
+	HitFlash = FMath::Max(0.f, HitFlash - Dt);
+	DamageFlash = FMath::Max(0.f, DamageFlash - Dt);
+	if (Select != EWeaponTarget::None) PendingWeapon = Select;
+	if (Action != ECombatAction::Ready)
 	{
-		Params.AddIgnoredActor(PlayerPawn);
-	}
-	FHitResult Hit;
-	if (W->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
-	{
-		if (ARougeEnemy* Enemy = Cast<ARougeEnemy>(Hit.GetActor()))
+		Remaining = FMath::Max(0.f, Remaining - Dt);
+		if (Action == ECombatAction::Swap && ActionProgress() >= .5f)
 		{
-			Enemy->ApplyHit(Run.GetPistolDamage());
+			EquippedWeapon = PendingWeapon;
 		}
+		if (Remaining > 0) return;
+		if (Action == ECombatAction::Swing)
+		{
+			BeginAction(ECombatAction::Recover, T.KnifeRecovery);
+			Strike(Start, Dir);
+			return;
+		}
+		if (Action == ECombatAction::Reload)
+		{
+			Ammo = T.MagazineSize;
+			Feedback->Sound(TEXT("Latch"));
+		}
+		BeginAction(ECombatAction::Ready, 0);
+	}
+	if (PendingWeapon != EWeaponTarget::None && PendingWeapon != EquippedWeapon)
+	{
+		BeginAction(ECombatAction::Swap, T.SwapTime);
+		return;
+	}
+	if (!HasKnife() && Ammo < T.MagazineSize && (bReload || (bAttack && Ammo == 0)))
+	{
+		if (!Ammo) Feedback->Sound(TEXT("Empty"));
+		Feedback->Sound(TEXT("Reload"));
+		BeginAction(ECombatAction::Reload, T.ReloadTime);
+		return;
+	}
+	if (!bAttack) return;
+	if (HasKnife())
+	{
+		Feedback->Sound(TEXT("Slash"));
+		BeginAction(ECombatAction::Swing, T.KnifeWindup);
+		return;
+	}
+	--Ammo;
+	Feedback->Sound(TEXT("Shot"), FMath::FRandRange(.96f,1.04f));
+	Feedback->Eject(Start, Dir);
+	BeginAction(ECombatAction::Shot, T.PistolFireInterval);
+	Strike(Start, FMath::VRandCone(Dir, FMath::DegreesToRadians(T.PistolSpread)));
+}
+
+void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
+{
+	const auto& T = Core.Tuning;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(UGameplayStatics::GetPlayerPawn(this, 0));
+	FHitResult Hit;
+	if (HasKnife())
+	{
+		// 每刀只打中视野内最近且未被掩体遮挡的目标。
+		double Best = T.KnifeRange;
+		const double MinDot = FMath::Cos(FMath::DegreesToRadians(T.KnifeHalfAngle));
+		for (ARougeEnemy* Enemy : ActiveEnemies)
+		{
+			FVector Aim = Enemy->GetActorLocation();
+			Aim.Z = FMath::Min(Start.Z, Aim.Z + T.EnemyCapsuleHalfHeight - T.EnemyCapsuleRadius);
+			const FVector Delta = Aim - Start;
+			if (Delta.Size() > Best || FVector::DotProduct(Dir, Delta.GetSafeNormal()) < MinDot) continue;
+			FHitResult Candidate;
+			if (GetWorld()->LineTraceSingleByChannel(Candidate, Start, Aim, ECC_Visibility, Params) && Candidate.GetActor() == Enemy)
+			{
+				Best = Delta.Size();
+				Hit = Candidate;
+			}
+		}
+	}
+	else
+	{
+		GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Dir * T.PistolRange, ECC_Visibility, Params);
+	}
+	if (auto* Enemy = Cast<ARougeEnemy>(Hit.GetActor()))
+	{
+		HitFlash = T.FeedbackTime;
+		const int32 Damage = HasKnife() ? Run.GetKnifeDamage() : Run.GetPistolDamage();
+		bKill = Enemy->GetHP() <= Damage;
+		Feedback->Blood(bKill ? Enemy->GetActorLocation() : Hit.ImpactPoint, Dir, bKill, Enemy->IsElite());
+		Enemy->ApplyHit(Damage, Dir);
+	}
+	else if (!HasKnife() && Hit.bBlockingHit)
+	{
+		Feedback->Wall(Hit);
 	}
 }
 
@@ -431,6 +538,7 @@ void ARougeGameMode::DamagePlayer(int32 Amount)
 	{
 		return;
 	}
+	DamageFlash = Core.Tuning.FeedbackTime;
 	Run.TakePlayerDamage(Amount);
 	if (Run.IsPlayerDead())
 	{

@@ -5,6 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "RougeCore.h"
+#include "RougeCombat.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 
 namespace
 {
@@ -1276,6 +1281,80 @@ bool FRougeM3RegressionTest::RunTest(const FString& Parameters)
 	Run.OpenShop();
 	TestTrue(TEXT("商店按调参表上架"), Run.ShopStock.Num() > 0);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougePlanTest, "Rouge.Combat.WaveAndElite", GRougeTestFlags)
+bool FRougePlanTest::RunTest(const FString&)
+{
+	const auto Core = FRougeCore::LoadFromProjectTables();
+	FRandomStream Stream(42);
+	for (int32 Index = 1; Index <= 3; ++Index)
+	{
+		const auto* Row = Core.FindWave(TEXT("F01"), Index);
+		if (!TestNotNull(TEXT("一楼波次"), Row)) return false;
+		for (float Chance : {0.f, Row->EliteChance, 1.f})
+		{
+			FWaveRow Wave = *Row;
+			Wave.EliteChance = Chance;
+			const auto Plan = RougeCombat::PlanWave(Wave, Stream);
+			TestEqual(TEXT("总数含精英"), Plan.Num(), Wave.EnemyCount);
+			int32 Count = 0;
+			for (bool Elite : Plan) Count += Elite ? 1 : 0;
+			TestTrue(TEXT("满足保底"), Count >= Wave.EliteCount);
+			if (Chance == 0) TestEqual(TEXT("仅补保底"), Count, Wave.EliteCount);
+			if (Chance == 1) TestEqual(TEXT("全精英"), Count, Wave.EnemyCount);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeRewardTest, "Rouge.Combat.GoldAndLevelPace", GRougeTestFlags)
+bool FRougeRewardTest::RunTest(const FString&)
+{
+	const auto Core = FRougeCore::LoadFromProjectTables();
+	auto Run = MakeRun(Core, 123);
+	FWaveRow Wave;
+	Wave.GoldDropChance = 0;
+	TestEqual(TEXT("零概率"), RougeCombat::RollGold(Wave, Core.Tuning, Run.Rng), 0);
+	Wave.GoldDropChance = 1;
+	TestEqual(TEXT("必掉"), RougeCombat::RollGold(Wave, Core.Tuning, Run.Rng), FMath::RoundToInt(Core.Tuning.EnemyGoldDropAmount));
+	for (int32 Index = 1; Index <= 3; ++Index)
+	{
+		const auto* Row = Core.FindWave(TEXT("F01"), Index);
+		if (!Row) return false;
+		for (int32 I = 0; I < Row->EnemyCount; ++I)
+		{
+			Run.AddXP(FMath::RoundToInt(Core.Tuning.XpPerKill));
+		}
+	}
+	TestEqual(TEXT("一楼基础经验累计"), Run.Level, 6);
+	TestEqual(TEXT("升级排队"), Run.PendingLevelUps, 5);
+	TestEqual(TEXT("保留溢出经验"), Run.XP, 100);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougePathTest, "Rouge.Combat.CoverRoute", GRougeTestFlags)
+bool FRougePathTest::RunTest(const FString&)
+{
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+		if (!World || World->WorldType != EWorldType::Editor || World->GetMapName() != TEXT("L_Greybox_Floor")) continue;
+		const FVector Start(-1000,0,10);
+		const FVector Top(1750,0,325);
+		auto CheckRoute = [&](FVector From, FVector To, const TCHAR* Label)
+		{
+			auto* Route = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
+			TestTrue(Label, Route && Route->IsValid() && !Route->IsPartial() &&
+				FVector::Dist(Route->PathPoints.Last(), To) < 40);
+		};
+		CheckRoute(FVector(650,380,10), Start, TEXT("从刷怪口绕过掩体"));
+		CheckRoute(Start, Top, TEXT("上楼梯"));
+		CheckRoute(Top, Start, TEXT("下楼梯"));
+		return true;
+	}
+	AddError(TEXT("请在 L_Greybox_Floor 编辑器地图执行导航回归"));
+	return false;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

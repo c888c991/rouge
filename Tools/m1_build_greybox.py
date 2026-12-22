@@ -175,8 +175,19 @@ landing_cx = STAIR_START_X + RUN * STEPS + 40.0
 add_block("GB_Stairs_Landing", (landing_cx, 0, landing_top - 10), (80, SW + 20, 20), C_STAIR)
 rail_cx = STAIR_START_X + RUN * STEPS / 2.0
 rail_len = RUN * STEPS + 100
-add_block("GB_Stairs_Rail_N", (rail_cx, SW / 2.0 + 15, 50), (rail_len, 10, 100), C_WALL)
-add_block("GB_Stairs_Rail_S", (rail_cx, -(SW / 2.0 + 15), 50), (rail_len, 10, 100), C_WALL)
+# 平台边缘需要和楼梯一样有连续碰撞，避免群体避让时从侧面跌出。
+rail_height = landing_top + 160
+for side, sign in [("N", 1), ("S", -1)]:
+    center = (rail_cx, sign * (SW / 2.0 + 15), rail_height / 2)
+    rail = add_block("GB_Stairs_Rail_" + side, center, (rail_len, 10, rail_height), C_WALL)
+    rail.set_actor_location(unreal.Vector(*center), False, True)
+add_block("GB_Stairs_End", (landing_cx + 50, 0, rail_height / 2), (20, SW + 40, rail_height), C_WALL)
+
+# UE 编辑器创建的默认导航体积边长为 200 cm。
+nav_center = unreal.Vector(300, 0, 250)
+nav = get_or_spawn("GB_Navigation", unreal.NavMeshBoundsVolume, nav_center, unreal.Rotator())
+nav.set_actor_location(nav_center, False, True)
+nav.set_actor_scale3d(unreal.Vector(17, 8, 4))
 
 # ---------- 7. 玩家出生点 & 上楼触发区 ----------
 ps = get_or_spawn("GB_PlayerStart", player_start_cls, unreal.Vector(prep_cx, 0, 100), unreal.Rotator(0, 0, 0))

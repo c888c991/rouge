@@ -135,6 +135,8 @@ private:
 
 	UPROPERTY() TObjectPtr<UCanvasPanel> RootCanvas;
 	UPROPERTY() TObjectPtr<UBorder> HudBorder;
+	UPROPERTY() TObjectPtr<UTextBlock> Reticle;
+	UPROPERTY() TObjectPtr<UTextBlock> WeaponText;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine1;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine2;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine3;

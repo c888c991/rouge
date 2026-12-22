@@ -6,6 +6,8 @@
 #include "RougeGameMode.generated.h"
 
 class ARougeEnemy;
+
+enum class ECombatAction { Ready, Shot, Reload, Swap, Swing, Recover };
 class URougeUIWidget;
 
 /** 一局内的流程阶段（M2 最小闭环） */
@@ -89,7 +91,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rouge|UI") void UI_RestartRun();
 
 	// ---- 玩法入口（角色 / 敌人调用） ----
-	void TryPlayerFire(const FVector& Start, const FVector& Dir);
+	FVector ApproachPoint(const ARougeEnemy* Self, const FVector& TargetFeet) const;
+	UPROPERTY() TObjectPtr<class ARougeFeedback> Feedback;
+	void UpdateWeapon(float Dt, const FVector& Start, const FVector& Dir, EWeaponTarget Select, bool bReload, bool bAttack);
+	ECombatAction GetAction() const { return Action; }
+	bool HasKnife() const { return EquippedWeapon == EWeaponTarget::Knife; }
+	float ActionProgress() const { return ActionDuration > 0 ? 1.f - Remaining / ActionDuration : 0.f; }
+	int32 GetAmmo() const { return Ammo; }
+	bool TookDamage() const { return DamageFlash > 0; }
+	bool HitTarget() const { return HitFlash > 0; }
+	bool KilledTarget() const { return bKill && HitTarget(); }
 	void NotifyEnemyKilled(ARougeEnemy* Enemy);
 	void DamagePlayer(int32 Amount);
 	void ToggleLibraryPanel();
@@ -131,7 +142,7 @@ private:
 	void LogLine(const FString& Text);
 	void StartWave(int32 InWaveIndex);
 	void HandleWaveCleared();
-	void SpawnOneEnemy();
+	bool SpawnOneEnemy();
 	void ClearAllEnemies();
 	void OpenDraftFromPending();
 	void OnDraftFinished();
@@ -157,7 +168,19 @@ private:
 	int32 KillsThisRun = 0;
 	float SpawnTimer = 0.f;
 	float IntermissionTimer = 0.f;
-	float NextFireTime = -1.f;
+	int32 FailedSpawns = 0;
+	TArray<bool> ElitePlan;
+	ECombatAction Action = ECombatAction::Ready;
+	EWeaponTarget EquippedWeapon = EWeaponTarget::Pistol;
+	EWeaponTarget PendingWeapon = EWeaponTarget::None;
+	float ActionDuration = 0;
+	float Remaining = 0;
+	float DamageFlash = 0;
+	float HitFlash = 0;
+	bool bKill = false;
+	int32 Ammo = 0;
+	void BeginAction(ECombatAction NewAction, float Seconds);
+	void Strike(const FVector& Start, const FVector& Dir);
 	bool bShopEntryArmed = true;
 
 	// ---- 三选一 · 替换选丢弃 ----
