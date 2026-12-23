@@ -19,10 +19,11 @@ enum class ERougeDraftCategory : uint8
 {
 	NewUnlock, // 新技能，1 级进库
 	Upgrade,   // 已有技能 +1 级
-	Replace    // 新技能 1 级进库，需先指定丢弃一个已有技能
+	Replace,   // 新技能 1 级进库，需先指定丢弃一个已有技能
+	GoldFallback
 };
 
-/** 技能库中的一条已有技能（占格 = Level） */
+/** 技能库中的一条已有技能，每条占一格。 */
 struct FRougeOwnedSkill
 {
 	FName SkillId;
@@ -170,6 +171,10 @@ public:
 	/** 已购买、待下一次刷新消耗的倾向增幅器次数（每个只作用一次刷新） */
 	int32 PendingRefreshBoosts = 0;
 	int32 PlayerHP = 100;
+	static constexpr int32 MaxRevives = 1;
+	// Only elevator maps enable revives. The balance is retained across checkpoint restores.
+	bool bRevivesEnabled = false;
+	int32 RevivesRemaining = 0;
 
 	// ---- M3：唯一致命风险线 ----
 	FName ActiveRiskLineId;

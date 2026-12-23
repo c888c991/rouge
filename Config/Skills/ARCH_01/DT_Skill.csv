@@ -1,0 +1,4 @@
+RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
+SKILL_01_00,流派01-启动技能,ARCH_01,Active,4,True,False,False,False,None,开局六选一候选；1级低强度，无风险线,,,,False
+SKILL_01_01,流派01-主动技能A,ARCH_01,Active,4,False,True,False,False,None,,,,,True
+SKILL_01_02,流派01-被动技能B,ARCH_01,Passive,4,False,True,False,False,Pistol,可改造初始手枪,,,,False

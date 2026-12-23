@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="920" viewBox="0 0 1220 920">
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#354859"/></pattern><marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#75edc2"/></marker></defs>
+<rect width="1220" height="920" fill="#101925"/>
+<g font-family="Microsoft YaHei, sans-serif" fill="#edf6ff" font-size="18">
+<text x="60" y="56" font-size="30" font-weight="bold">余烬回路　/　封锁大厅</text><text x="884" y="52" fill="#75edc2">01 F　　平面草案　/　V1</text>
+<g transform="translate(84 182)" text-anchor="middle">
+<path d="M0 -39V-55M0 -47H768M768 -39V-55M-26 0H-42M-34 0V576M-26 576H-42" stroke="#8ba1b6"/><text x="384" y="-60">24 m</text><text transform="translate(-45 288) rotate(-90)">18 m</text>
+<rect width="768" height="576" fill="#1b2b3b"/><rect width="768" height="576" fill="url(#grid)" stroke="#adc0d4" stroke-width="6"/>
+<path d="M336 576V0H432V576" fill="#47c9ff" opacity=".07"/>
+<g fill="#ff8177"><path d="M144 0h96M0 190v96M768 190v96" stroke="#ff8177" stroke-width="10"/><text x="192" y="32">A　电梯厅</text><text x="66" y="210">B · 员工门</text><text x="702" y="210">C · 商铺</text></g>
+<path d="M328 0h112" stroke="#5cddff" stroke-width="10"/><text x="384" y="32" fill="#5cddff">补给商店</text><path d="M528 0h96" stroke="#ffd278" stroke-width="10"/><text x="576" y="32" fill="#ffd278">楼梯 ↑</text>
+<g fill="none" stroke="#75edc2" stroke-width="4" stroke-dasharray="10 7" marker-end="url(#arr)">
+<path d="M384 305V165Q384 112 330 112H112Q64 112 64 160V412Q64 464 116 464H330Q384 464 384 410V310"/>
+<path d="M384 305V165Q384 112 438 112H656Q704 112 704 160V412Q704 464 652 464H438Q384 464 384 410V310"/></g>
+<rect x="128" y="192" width="192" height="192" rx="12" fill="#493e36" stroke="#f6bd79" stroke-dasharray="5 5"/>
+<path d="M144 268V368H304" stroke="#bd8151" stroke-width="30" fill="none"/><rect x="138" y="202" width="18" height="56" fill="#ffd278"/><text x="222" y="235">导览牌</text><text x="235" y="316">服务台</text>
+<rect x="448" y="192" width="192" height="192" rx="12" fill="#233e3a" stroke="#8fcb88" stroke-dasharray="5 5"/>
+<path d="M464 210L624 290V370L464 296Z" fill="#628e62"/><circle cx="548" cy="285" r="38" fill="#315436"/><text x="548" y="292">树池</text>
+<path d="M320 406v18m0 -9h128m0 -9v18" stroke="white"/><text x="356" y="403">4 m</text>
+<path d="M320 576V704H448V576" fill="#213949" stroke="#b1cde0" stroke-width="4"/><path d="M384 598V504" stroke="#75edc2" stroke-width="4" marker-end="url(#arr)"/><text x="384" y="640">出生</text><text x="384" y="670">选择流派</text><text x="56" y="551">北 ↑</text>
+</g>
+<g transform="translate(894 182)">
+<text y="0" font-size="24" fill="#75edc2">战斗顺序</text><text y="48" font-size="18" fill="#d3e2ee">A　第一波　 8 只</text><text y="87" font-size="18" fill="#d3e2ee">B　第二波　10 只</text><text y="126" font-size="18" fill="#d3e2ee">C　第三波　12 只</text><text y="170" font-size="18" fill="#d3e2ee">清场后去蓝色商店</text><text y="258" font-size="24" fill="#75edc2">路线与尺度</text><text y="304" font-size="18" fill="#d3e2ee">绿色虚线　可绕行路线</text><text y="344" font-size="18" fill="#d3e2ee">每格 1 米，北向在上</text><text y="384" font-size="18" fill="#d3e2ee">两块虚框各 6 × 6 米</text><text y="422" font-size="18" fill="#d3e2ee">框内是摆放范围，可留空</text><text y="462" font-size="18" fill="#d3e2ee">中路与两侧各留 4 米</text><text y="550" font-size="24" fill="#75edc2">试玩时重点看</text><text y="596" font-size="18" fill="#d3e2ee">能否看清首波来敌</text><text y="635" font-size="18" fill="#d3e2ee">被追时能否切换路线</text><text y="674" font-size="18" fill="#d3e2ee">清场后能否找到商店</text>
+</g></g></svg>

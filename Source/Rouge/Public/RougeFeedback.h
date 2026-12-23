@@ -20,6 +20,8 @@ public:
 	void Eject(const FVector& Eye, const FVector& Aim);
 	void Wall(const FHitResult& Hit);
 	void Blood(FVector Point, FVector Direction, bool bKilled, bool bElite);
+	void HeatMarker(FVector Point);
+	void HeatBurst(FVector Point, float Radius);
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

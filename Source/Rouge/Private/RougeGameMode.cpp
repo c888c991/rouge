@@ -10,8 +10,11 @@
 
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
 
 ARougeGameMode::ARougeGameMode()
 {
@@ -34,10 +37,24 @@ void ARougeGameMode::BeginPlay()
 
 	const int32 Seed = static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffffULL);
 	Run.Init(&Core, Seed);
+	TArray<FString> ModuleClasses;
+	if (GConfig) GConfig->GetArray(TEXT("RougeSkillModules"), TEXT("Classes"), ModuleClasses, GGameIni);
+	for (const FString& ClassPath : ModuleClasses)
+	{
+		UClass* ModuleClass = LoadClass<AActor>(nullptr, *ClassPath);
+		if (!ModuleClass)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[Rouge] 无法加载技能模块 %s"), *ClassPath);
+			continue;
+		}
+		if (AActor* Module = GetWorld()->SpawnActor<AActor>(ModuleClass)) SkillModules.Add(Module);
+	}
 	Ammo = Core.Tuning.MagazineSize;
 	Feedback = GetWorld()->SpawnActor<ARougeFeedback>();
 	Feedback->Initialize(Core.Tuning);
 	ResolveLevelAnchors();
+	Run.bRevivesEnabled = HasLift();
+	Run.RevivesRemaining = Run.bRevivesEnabled ? FRougeRun::MaxRevives : 0;
 
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -97,6 +114,20 @@ void ARougeGameMode::ResolveLevelAnchors()
 		else if (A->ActorHasTag(FName(TEXT("RougeSpawn_C"))))
 		{
 			SpawnPoints[2] = A->GetActorLocation();
+		}
+		else if (A->ActorHasTag(TEXT("RougeLift_Cab")))
+		{
+			LiftCab = Cast<AGreyboxBlock>(A);
+		}
+		else if (A->ActorHasTag(TEXT("RougeLift_Call")))
+		{
+			LiftCall = Cast<AGreyboxBlock>(A);
+		}
+		else if (A->ActorHasTag(TEXT("RougeLift_Left")) || A->ActorHasTag(TEXT("RougeLift_Right")))
+		{
+			const int32 Door = A->ActorHasTag(TEXT("RougeLift_Left")) ? 0 : 1;
+			LiftDoors[Door] = A;
+			ClosedDoorCenters[Door] = A->GetActorLocation();
 		}
 		else if (A->ActorHasTag(FName(TEXT("RougeZone_Shop"))))
 		{
@@ -216,9 +247,13 @@ void ARougeGameMode::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	// M3：风险线只在没有弹窗（未暂停）时增长，暂停期间不推进
-	if (Overlay == ERougeOverlay::None)
+	if (Overlay == ERougeOverlay::None && Phase != ERougePhase::LiftArrival && !bDeparting)
 	{
 		HandleRiskTick(DeltaSeconds);
+		if (Phase == ERougePhase::Combat || Phase == ERougePhase::Intermission)
+		{
+			TickFoundry(DeltaSeconds);
+		}
 	}
 
 	if (Phase == ERougePhase::Combat)
@@ -257,18 +292,8 @@ void ARougeGameMode::Tick(float DeltaSeconds)
 			StartWave(Run.WaveIndex + 1);
 		}
 	}
-	else if (Phase == ERougePhase::ShopUnlocked)
-	{
-		const bool bInside = IsPlayerInShopZone();
-		if (bInside && bShopEntryArmed)
-		{
-			OpenShopOverlay();
-		}
-		else if (!bInside)
-		{
-			bShopEntryArmed = true;
-		}
-	}
+
+	TickInteraction(DeltaSeconds);
 
 	if (HintTimeLeft > 0.f)
 	{
@@ -327,8 +352,7 @@ void ARougeGameMode::HandleWaveCleared()
 	else
 	{
 		Phase = ERougePhase::ShopUnlocked;
-		bShopEntryArmed = !IsPlayerInShopZone();
-		SetHint(FString::Printf(TEXT("第 %d 波清空！+%d 金币 ｜ 商店已解锁 → 前往蓝色商店区（SHOP S）"), Run.WaveIndex, BaseGold), 0.f);
+		SetHint(FString::Printf(TEXT("本层已清空  +%d 金币"), BaseGold), 3.f);
 	}
 	RefreshUI();
 }
@@ -393,6 +417,7 @@ FVector ARougeGameMode::ApproachPoint(const ARougeEnemy* Self, const FVector& Ta
 
 void ARougeGameMode::ClearAllEnemies()
 {
+	ResetFoundryEncounter();
 	TArray<TObjectPtr<ARougeEnemy>> Copy = ActiveEnemies;
 	ActiveEnemies.Reset();
 	for (const TObjectPtr<ARougeEnemy>& Enemy : Copy)
@@ -408,6 +433,7 @@ void ARougeGameMode::NotifyEnemyKilled(ARougeEnemy* Enemy)
 {
 	if (!ActiveEnemies.Remove(Enemy)) return;
 	++KillsThisRun;
+	PublishSkillEvent(TEXT("EnemyKilled"), Enemy, 0.f, bApplyingSkillDamage);
 
 	const FWaveRow* WaveRow = Run.GetWaveRow();
 	Run.AddXP(FMath::RoundToInt(Core.Tuning.XpPerKill));
@@ -433,7 +459,7 @@ void ARougeGameMode::BeginAction(ECombatAction NewAction, float Seconds)
 void ARougeGameMode::UpdateWeapon(float Dt, const FVector& Start, const FVector& Dir,
 	EWeaponTarget Select, bool bReload, bool bAttack)
 {
-	if (Overlay != ERougeOverlay::None || !Core.bValid || Phase == ERougePhase::NotStarted || Phase == ERougePhase::GameOver) return;
+	if (Phase == ERougePhase::LiftArrival || bDeparting || Overlay != ERougeOverlay::None || !Core.bValid || Phase == ERougePhase::NotStarted || Phase == ERougePhase::GameOver) return;
 	const auto& T = Core.Tuning;
 	HitFlash = FMath::Max(0.f, HitFlash - Dt);
 	DamageFlash = FMath::Max(0.f, DamageFlash - Dt);
@@ -456,6 +482,8 @@ void ARougeGameMode::UpdateWeapon(float Dt, const FVector& Start, const FVector&
 		{
 			Ammo = T.MagazineSize;
 			Feedback->Sound(TEXT("Latch"));
+			PublishSkillEvent(TEXT("ReloadCompleted"), nullptr);
+			FoundryOnReload();
 		}
 		BeginAction(ECombatAction::Ready, 0);
 	}
@@ -514,10 +542,26 @@ void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
 	{
 		GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Dir * T.PistolRange, ECC_Visibility, Params);
 	}
+	const bool bFirstPistolShot = !HasKnife() && bFoundryFirstShot;
+	if (!HasKnife()) bFoundryFirstShot = false;
 	if (auto* Enemy = Cast<ARougeEnemy>(Hit.GetActor()))
 	{
 		HitFlash = T.FeedbackTime;
 		const int32 Damage = HasKnife() ? Run.GetKnifeDamage() : Run.GetPistolDamage();
+	PublishSkillEvent(HasKnife() ? TEXT("KnifeHit") : TEXT("PistolHit"), Enemy, Damage);
+		if (HasKnife() && DetonateHeat(Enemy, true, Damage)) return;
+		const int32 PistolLevel = Run.GetSkillLevel(FName(TEXT("RF_PISTOL")));
+		if (!HasKnife() && PistolLevel > 0 && Enemy->GetHP() > Damage)
+		{
+			const bool bWeakPoint = Hit.ImpactPoint.Z > Enemy->GetActorLocation().Z + 25.f;
+			int32& Streak = HeatTargets.FindOrAdd(Enemy).PistolHits;
+			Streak += PistolLevel >= 2 && bWeakPoint ? 2 : 1;
+			if (Streak >= 3 || (PistolLevel >= 3 && bFirstPistolShot))
+			{
+				Streak = 0;
+				MarkForHeat(Enemy, Core.Tuning.FoundryMarkDuration);
+			}
+		}
 		bKill = Enemy->GetHP() <= Damage;
 		Feedback->Blood(bKill ? Enemy->GetActorLocation() : Hit.ImpactPoint, Dir, bKill, Enemy->IsElite());
 		Enemy->ApplyHit(Damage, Dir);
@@ -530,7 +574,7 @@ void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
 
 void ARougeGameMode::DamagePlayer(int32 Amount)
 {
-	if (Amount <= 0 || Phase == ERougePhase::GameOver)
+	if (Amount <= 0 || Phase == ERougePhase::GameOver || Phase == ERougePhase::LiftArrival || bDeparting)
 	{
 		return;
 	}
@@ -542,13 +586,7 @@ void ARougeGameMode::DamagePlayer(int32 Amount)
 	Run.TakePlayerDamage(Amount);
 	if (Run.IsPlayerDead())
 	{
-		Phase = ERougePhase::GameOver;
-		bReplacePickPending = false;
-		PendingReplaceSkillId = NAME_None;
-		WaveEnemiesToSpawn = 0;
-		WaveEnemiesSpawned = 0;
-		ClearAllEnemies();
-		SetOverlay(ERougeOverlay::Death);
+		HandlePlayerDeath(false);
 	}
 }
 
@@ -583,16 +621,126 @@ void ARougeGameMode::OnDraftFinished()
 	else
 	{
 		SetOverlay(ERougeOverlay::None);
-		if (Phase == ERougePhase::ShopUnlocked)
-		{
-			bShopEntryArmed = !IsPlayerInShopZone();
-		}
 	}
 }
 
 // =====================================================================
 // 商店
 // =====================================================================
+
+void ARougeGameMode::EnterLiftArrival()
+{
+	Phase = ERougePhase::LiftArrival;
+	bDeparting = bOpenLift = bLeavingCab = false;
+	WaveEnemiesSpawned = WaveEnemiesToSpawn = 0;
+	InteractionPrompt = TEXT("[E]  打开电梯门");
+	HintMessage.Reset();
+	HintTimeLeft = 0.f;
+	RefreshUI();
+}
+
+void ARougeGameMode::UpdateLiftDoors(float DeltaSeconds)
+{
+	const float Previous = DoorProgress;
+	DoorProgress = FMath::FInterpConstantTo(Previous, bOpenLift ? 1.f : 0.f, DeltaSeconds, 1.6f);
+	if (Previous == DoorProgress) return;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		if (AActor* Door = LiftDoors[Index].Get())
+		{
+			const double Offset = ClosedDoorCenters[Index].Y - LiftCab->GetActorLocation().Y;
+			Door->SetActorLocation(ClosedDoorCenters[Index] + FVector(0, Offset * 2 * DoorProgress, 0));
+		}
+	}
+}
+
+void ARougeGameMode::AdvanceFloor()
+{
+	FString Error;
+	if (!Run.AscendFloor(&Error))
+	{
+		bDeparting = false;
+		bOpenLift = true;
+		SetHint(Error, 4.f);
+		return;
+	}
+	// The snapshot belongs to the destination floor and includes the previous shop purchases.
+	ResetFoundryEncounter();
+	SaveFloorCheckpoint();
+	EnterLiftArrival();
+}
+
+void ARougeGameMode::TickInteraction(float DeltaSeconds)
+{
+	InteractionPrompt.Reset();
+	if (Overlay != ERougeOverlay::None ||
+		(Phase != ERougePhase::ShopUnlocked && Phase != ERougePhase::LiftArrival)) return;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC || !PC->GetPawn()) return;
+	const bool bPressed = PC->WasInputKeyJustPressed(EKeys::E);
+	if (Phase == ERougePhase::ShopUnlocked && !bDeparting && IsPlayerInShopZone())
+	{
+		InteractionPrompt = TEXT("[E]  打开商店");
+		if (bPressed) OpenShopOverlay();
+		return;
+	}
+	if (!HasLift()) return;
+	const FVector P = PC->GetPawn()->GetActorLocation();
+	const FVector Cab = LiftCab->GetActorLocation();
+	const double Threshold = Cab.X + LiftCab->BlockSize.X * .5;
+	const double Margin = PC->GetPawn()->GetSimpleCollisionRadius() + 12.;
+	const bool bInside = P.X > Cab.X - LiftCab->BlockSize.X * .5 && P.X < Threshold - Margin
+		&& FMath::Abs(P.Y - Cab.Y) < LiftCab->BlockSize.Y * .5;
+	const bool bOutside = P.X > Threshold + Margin;
+	if (Phase == ERougePhase::LiftArrival)
+	{
+		if (bLeavingCab && !bOutside) { bLeavingCab = false; bOpenLift = true; }
+		if (bOpenLift && bOutside) { bLeavingCab = true; bOpenLift = false; }
+		if (!bOpenLift && !bLeavingCab && bPressed) bOpenLift = true;
+		UpdateLiftDoors(DeltaSeconds);
+		if (bLeavingCab && DoorProgress == 0.f)
+		{
+			bLeavingCab = false;
+			StartWave(1);
+			return;
+		}
+		InteractionPrompt = bLeavingCab ? TEXT("电梯门关闭中") :
+			bOpenLift ? TEXT("走出电梯，开始战斗") : TEXT("[E]  打开电梯门");
+		if (!bOpenLift && !bLeavingCab && HintTimeLeft > 0.f && !HintMessage.IsEmpty())
+		{
+			InteractionPrompt = HintMessage + TEXT("  ｜  ") + InteractionPrompt;
+		}
+		return;
+	}
+	if (bDeparting)
+	{
+		if (!bInside) { bDeparting = false; bOpenLift = true; }
+		UpdateLiftDoors(DeltaSeconds);
+		if (bDeparting && DoorProgress == 0.f) AdvanceFloor();
+		else if (bDeparting) InteractionPrompt = TEXT("电梯门关闭中");
+		return;
+	}
+	UpdateLiftDoors(DeltaSeconds);
+	if (bInside && bOpenLift && DoorProgress == 1.f)
+	{
+		if (!Core.FloorOrder.IsValidIndex(Run.FloorIndex + 1))
+		{
+			InteractionPrompt = TEXT("已到达当前试玩终点");
+			return;
+		}
+		InteractionPrompt = TEXT("[E]  前往下一关");
+		if (bPressed) { bDeparting = true; bOpenLift = false; }
+	}
+	else if (LiftCall.IsValid())
+	{
+		const FVector D = (P - LiftCall->GetActorLocation()).GetAbs();
+		if (D.X <= LiftCall->BlockSize.X * .5 && D.Y <= LiftCall->BlockSize.Y * .5)
+		{
+			InteractionPrompt = bOpenLift ? TEXT("进入电梯后按 E 出发") : TEXT("[E]  呼叫电梯");
+			if (bPressed) bOpenLift = true;
+		}
+	}
+}
 
 void ARougeGameMode::OpenShopOverlay()
 {
@@ -624,10 +772,10 @@ void ARougeGameMode::HandleRiskTick(float DeltaSeconds)
 	{
 		return;
 	}
-	Run.AddRisk(Core.Tuning.RiskGainPerSecond * DeltaSeconds);
+	if (Run.ActiveRiskLineId != FName(TEXT("RISK_03"))) Run.AddRisk(Core.Tuning.RiskGainPerSecond * DeltaSeconds);
 	if (Run.IsRiskFatal())
 	{
-		TriggerRiskFatalDeath();
+		HandlePlayerDeath(true);
 		return;
 	}
 	if (Run.IsRiskWarning())
@@ -647,16 +795,72 @@ void ARougeGameMode::HandleRiskTick(float DeltaSeconds)
 	}
 }
 
-void ARougeGameMode::TriggerRiskFatalDeath()
+void ARougeGameMode::SaveFloorCheckpoint()
 {
-	bRiskFatalDeath = true;
+	FFloorCheckpoint& Checkpoint = FloorCheckpoint.Emplace();
+	Checkpoint.RunState = Run;
+	// The live balance is the only authority for purchases and consumption.
+	Checkpoint.RunState.RevivesRemaining = 0;
+	Checkpoint.Kills = KillsThisRun;
+	Checkpoint.Ammo = Ammo;
+	Checkpoint.EquippedWeapon = EquippedWeapon;
+	Checkpoint.PendingWeapon = PendingWeapon;
+	Checkpoint.Action = Action;
+	Checkpoint.ActionDuration = ActionDuration;
+	Checkpoint.ActionRemaining = Remaining;
+}
+
+void ARougeGameMode::HandlePlayerDeath(bool bFromRisk)
+{
+	if (Phase == ERougePhase::GameOver) return;
 	Phase = ERougePhase::GameOver;
 	bReplacePickPending = false;
 	PendingReplaceSkillId = NAME_None;
-	WaveEnemiesToSpawn = 0;
-	WaveEnemiesSpawned = 0;
+	WaveEnemiesToSpawn = WaveEnemiesSpawned = FailedSpawns = 0;
+	SpawnTimer = IntermissionTimer = 0.f;
+	ElitePlan.Reset();
+	InteractionPrompt.Reset();
 	ClearAllEnemies();
-	SetHint(TEXT("风险值达到致命阈值，本局失败"), 0.f);
+
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AGreyboxCharacter* Player = PC ? Cast<AGreyboxCharacter>(PC->GetPawn()) : nullptr;
+	if (Run.RevivesRemaining > 0 && FloorCheckpoint.IsSet() && HasLift() && Player
+		&& FloorCheckpoint->RunState.FloorIndex == Run.FloorIndex)
+	{
+		const FVector Spawn = LiftCab->GetActorLocation() + FVector(0, 0,
+			LiftCab->BlockSize.Z * .5 + Player->GetSimpleCollisionHalfHeight() + 2.);
+		const FRotator Facing = LiftCab->GetActorRotation();
+		if (Player->TeleportTo(Spawn, Facing))
+		{
+			Player->GetCharacterMovement()->StopMovementImmediately();
+			PC->SetControlRotation(Facing);
+			const int32 RevivesAfterDeath = Run.RevivesRemaining - 1;
+			const FFloorCheckpoint& Checkpoint = FloorCheckpoint.GetValue();
+			Run = Checkpoint.RunState;
+			PublishSkillEvent(TEXT("RunRestored"), nullptr);
+			for (const FRougeOwnedSkill& Owned : Run.Library) OnSkillChanged.Broadcast(Owned.SkillId, Owned.Level);
+			Run.RevivesRemaining = RevivesAfterDeath;
+			KillsThisRun = Checkpoint.Kills;
+			Ammo = Checkpoint.Ammo;
+			EquippedWeapon = Checkpoint.EquippedWeapon;
+			PendingWeapon = Checkpoint.PendingWeapon;
+			Action = Checkpoint.Action;
+			ActionDuration = Checkpoint.ActionDuration;
+			Remaining = Checkpoint.ActionRemaining;
+			DamageFlash = HitFlash = 0.f;
+			bKill = bRiskFatalDeath = bRiskWarningNotified = false;
+			ShopMessage.Reset();
+			AffixMessage.Reset();
+			EnterLiftArrival();
+			UpdateLiftDoors(1.f);
+			SetOverlay(ERougeOverlay::None);
+			SetHint(TEXT("已回档至本层起点"), 3.f);
+			return;
+		}
+	}
+
+	bRiskFatalDeath = bFromRisk;
+	if (bFromRisk) SetHint(TEXT("风险值达到致命阈值，本局失败"), 0.f);
 	SetOverlay(ERougeOverlay::Death);
 }
 
@@ -700,9 +904,14 @@ void ARougeGameMode::UI_SelectStarter(int32 Index)
 		RefreshUI();
 		return;
 	}
-	Phase = ERougePhase::Combat;
+	OnSkillChanged.Broadcast(Cands[Index], 1);
 	SetOverlay(ERougeOverlay::None);
-	StartWave(1);
+	if (HasLift())
+	{
+		SaveFloorCheckpoint();
+		EnterLiftArrival();
+	}
+	else StartWave(1);
 }
 
 void ARougeGameMode::UI_DraftPick(int32 Index)
@@ -716,6 +925,7 @@ void ARougeGameMode::UI_DraftPick(int32 Index)
 		return;
 	}
 	const FRougeDraftCandidate& Cand = Run.Draft.Candidates[Index];
+	const FName PickedSkill = Cand.SkillId;
 	if (Cand.Category == ERougeDraftCategory::Replace)
 	{
 		// 替换：先进入「选择要丢弃的技能」子界面
@@ -731,6 +941,7 @@ void ARougeGameMode::UI_DraftPick(int32 Index)
 		RefreshUI();
 		return;
 	}
+	if (!PickedSkill.IsNone()) OnSkillChanged.Broadcast(PickedSkill, Run.GetSkillLevel(PickedSkill));
 	OnDraftFinished();
 }
 
@@ -755,12 +966,16 @@ void ARougeGameMode::UI_DraftPickDiscard(int32 Index)
 		}
 	}
 	FString Err;
+	const FName NewSkill = PendingReplaceSkillId;
+	const FName DiscardedSkill = Options[Index];
 	if (CandIdx == INDEX_NONE || !Run.ApplyDraftCandidate(CandIdx, Options[Index], &Err))
 	{
 		SetHint(FString::Printf(TEXT("替换失败：%s"), *Err), 4.f);
 		RefreshUI();
 		return;
 	}
+	OnSkillChanged.Broadcast(DiscardedSkill, 0);
+	OnSkillChanged.Broadcast(NewSkill, Run.GetSkillLevel(NewSkill));
 	OnDraftFinished();
 }
 
@@ -862,13 +1077,11 @@ void ARougeGameMode::UI_ShopLeave()
 	Run.CloseShop();
 	ShopMessage.Reset();
 	SetOverlay(ERougeOverlay::None);
-	// 玩家此时仍站在商店区内：先走出去再进来，才会触发下一次进店
-	bShopEntryArmed = false;
 }
 
 void ARougeGameMode::UI_ShopRequestAscend()
 {
-	if (Overlay != ERougeOverlay::Shop)
+	if (HasLift() || Overlay != ERougeOverlay::Shop)
 	{
 		return;
 	}
@@ -878,7 +1091,7 @@ void ARougeGameMode::UI_ShopRequestAscend()
 
 void ARougeGameMode::UI_ShopCancelAscend()
 {
-	if (Overlay != ERougeOverlay::Shop)
+	if (HasLift() || Overlay != ERougeOverlay::Shop)
 	{
 		return;
 	}
@@ -888,7 +1101,7 @@ void ARougeGameMode::UI_ShopCancelAscend()
 
 void ARougeGameMode::UI_ShopConfirmAscend()
 {
-	if (Overlay != ERougeOverlay::Shop)
+	if (HasLift() || Overlay != ERougeOverlay::Shop)
 	{
 		return;
 	}
@@ -995,7 +1208,7 @@ void ARougeGameMode::RougeHelp()
 		TEXT("RougeBuy <序号1起>       商店里买第 N 件商品"),
 		TEXT("RougeLock <序号1起>      商店里锁定/解锁第 N 件商品"),
 		TEXT("RougeLeaveShop           离开商店"),
-		TEXT("RougeAscend              商店里直接确认上楼"),
+		TEXT("RougeAscend              旧关卡商店上楼（新大厅请乘电梯）"),
 		TEXT("RougeHurt <伤害>         对玩家造成伤害，例：RougeHurt 100"),
 		TEXT("RougeRestart             重新开始本局（重新载入关卡）"),
 		TEXT("---- M3 新增 ----"),
@@ -1105,6 +1318,7 @@ void ARougeGameMode::RougeFloor(int32 FloorNumber)
 	IntermissionTimer = 0.f;
 	HintMessage.Reset();
 	HintTimeLeft = 0.f;
+	if (HasLift()) SaveFloorCheckpoint();
 	StartWave(1);
 	LogLine(FString::Printf(TEXT("已跳到 %s（%s）第 1 波"), *Run.GetFloorId().ToString(), *Core.GetFloorDisplayName(Run.GetFloorId())));
 }
@@ -1135,7 +1349,7 @@ void ARougeGameMode::RougeLib()
 	for (const FRougeOwnedSkill& Owned : Run.Library)
 	{
 		LogLine(FString::Printf(TEXT("  · %s（%s）Lv%d 占 %d 格 [%s]"),
-			*Core.GetSkillDisplayName(Owned.SkillId), *Owned.SkillId.ToString(), Owned.Level, Owned.Level,
+			*Core.GetSkillDisplayName(Owned.SkillId), *Owned.SkillId.ToString(), Owned.Level, 1,
 			Run.IsSkillActiveType(Owned.SkillId) ? TEXT("主动") : TEXT("被动")));
 	}
 	if (Run.Library.Num() == 0)
@@ -1247,6 +1461,7 @@ void ARougeGameMode::RougeLeaveShop()
 
 void ARougeGameMode::RougeAscend()
 {
+	if (HasLift()) { LogLine(TEXT("请在电梯内按 E 出发")); return; }
 	if (Overlay != ERougeOverlay::Shop)
 	{
 		LogLine(TEXT("当前不在商店界面"));

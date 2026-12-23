@@ -162,6 +162,11 @@ void AGreyboxCharacter::Tick(float DeltaSeconds)
 		if (PC->WasInputKeyJustPressed(EKeys::Two)) Select = EWeaponTarget::Knife;
 		Mode->UpdateWeapon(DeltaSeconds, FirstPersonCamera->GetComponentLocation(), FirstPersonCamera->GetForwardVector(),
 			Select, PC->IsInputKeyDown(EKeys::R), PC->IsInputKeyDown(EKeys::LeftMouseButton));
+		const FVector SkillStart = FirstPersonCamera->GetComponentLocation();
+		const FVector SkillAim = FirstPersonCamera->GetForwardVector();
+		if (PC->WasInputKeyJustPressed(EKeys::Q)) Mode->DispatchSkillInput(0, SkillStart, SkillAim);
+		if (PC->WasInputKeyJustPressed(EKeys::F)) Mode->DispatchSkillInput(1, SkillStart, SkillAim);
+		if (PC->WasInputKeyJustPressed(EKeys::G)) Mode->DispatchSkillInput(2, SkillStart, SkillAim);
 		PoseWeapons(*Mode);
 	}
 

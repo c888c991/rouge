@@ -1,2 +1,2 @@
 RowName,DisplayName,ArchetypeId,MaxValue,WarningThreshold,FatalThreshold,MitigationShopItemId
-RISK_03,流派03风险线,ARCH_03,100.0,70.0,100.0,SHOP_RISK_01
+RISK_03,回炉过热,ARCH_03,100.0,70.0,100.0,SHOP_RISK_01

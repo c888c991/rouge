@@ -1,0 +1,4 @@
+RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
+SKILL_04_00,流派04-启动技能,ARCH_04,Active,4,True,False,False,False,None,,,,,False
+SKILL_04_01,流派04-主动技能A,ARCH_04,Active,4,False,True,False,False,None,,,,,True
+SKILL_04_02,流派04-被动技能B,ARCH_04,Passive,4,False,True,False,False,None,,,,,True

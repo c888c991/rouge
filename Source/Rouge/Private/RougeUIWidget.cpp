@@ -336,6 +336,7 @@ FString URougeUIWidget::GetCategoryName(EShopCategory Category)
 	case EShopCategory::AffixReroll: return TEXT("武器词条重塑");
 	case EShopCategory::StatBoost: return TEXT("基础数值提升");
 	case EShopCategory::RefreshBoost: return TEXT("刷新倾向增幅器");
+	case EShopCategory::Revive: return TEXT("重生补给");
 	default: return TEXT("未知类别");
 	}
 }
@@ -399,6 +400,9 @@ void URougeUIWidget::UpdateHudTexts()
 			WaveInfo = FString::Printf(TEXT("剩余敌人 %d（已刷出 %d/%d）"),
 				GM->GetAliveEnemyCount(), GM->GetWaveEnemiesSpawned(), GM->GetWaveEnemiesToSpawn());
 			break;
+		case ERougePhase::LiftArrival:
+			WaveInfo = TEXT("已到站");
+			break;
 		case ERougePhase::Intermission:
 			WaveInfo = TEXT("整备中");
 			break;
@@ -412,7 +416,8 @@ void URougeUIWidget::UpdateHudTexts()
 		HudLine1->SetText(FText::FromString(FString::Printf(TEXT("%s（%s） ｜ 第 %d/%d 波 ｜ %s"),
 			*Core.GetFloorDisplayName(FloorId), *FloorId.ToString(), Run.WaveIndex, Run.GetWaveCount(), *WaveInfo)));
 		HudLine2->SetText(FText::FromString(FString::Printf(TEXT("生命 %d/%d ｜ 金币 %d ｜ 等级 Lv%d ｜ 经验 %d/%d"),
-			Run.PlayerHP, Run.GetPlayerMaxHP(), Run.Gold, Run.Level, Run.XP, Run.GetXPToNextLevel())));
+			Run.PlayerHP, Run.GetPlayerMaxHP(), Run.Gold, Run.Level, Run.XP, Run.GetXPToNextLevel())
+			+ (Run.bRevivesEnabled ? FString::Printf(TEXT(" ｜ 重生 %d"), Run.RevivesRemaining) : FString())));
 		HudLine3->SetText(FText::FromString(FString::Printf(TEXT("技能库占格 %d/%d（硬上限 %d） ｜ 主动 %d/%d（硬上限 %d） ｜ 主导流派：%s"),
 			Run.GetSlotsUsed(), Run.LibraryCap, Core.Growth.LibraryCapHard,
 			Run.GetActiveCount(), Run.ActiveCap, Core.Growth.ActiveCapHard,
@@ -430,12 +435,14 @@ void URougeUIWidget::UpdateHudTexts()
 			TEXT("通用计数 %d ｜ 保底 %d/%d ｜ 当前伤害 %d ｜ 被动 %d/%d%s"),
 			Run.GetGenericCount(), Run.PityCounter, Core.Growth.PityInterval, GM->HasKnife() ? Run.GetKnifeDamage() : Run.GetPistolDamage(),
 			Run.GetPassiveCount(), Run.PassiveCap, *RiskText)));
+		const FString FoundryStatus = GM->GetFoundryStatus();
+		if (!FoundryStatus.IsEmpty()) HudLine4->SetText(FText::FromString(FoundryStatus));
 
 		FString Status;
 		FLinearColor StatusColor = ColOk;
 		if (Phase == ERougePhase::ShopUnlocked && Ov == ERougeOverlay::None)
 		{
-			Status = TEXT("商店已解锁 → 前往蓝色商店区（SHOP）进店");
+			Status = GM->HasLift() ? TEXT("清场完成  ｜  蓝色商店可补给，绿色电梯可出发") : TEXT("到蓝色商店区按 E 进店");
 		}
 		else if (Phase == ERougePhase::Intermission)
 		{
@@ -529,7 +536,7 @@ void URougeUIWidget::RefreshLibraryPanel()
 	{
 		const FSkillRow* Row = Core.FindSkill(Owned.SkillId);
 		const FString ArchName = Row ? Core.GetArchetypeDisplayName(Row->ArchetypeId) : FString();
-		AddLine(FString::Printf(TEXT("· %s  Lv%d（占 %d 格）"), *Core.GetSkillDisplayName(Owned.SkillId), Owned.Level, Owned.Level), 24, ColText, true);
+		AddLine(FString::Printf(TEXT("· %s  Lv%d（占 %d 格）"), *Core.GetSkillDisplayName(Owned.SkillId), Owned.Level, 1), 24, ColText, true);
 		AddLine(FString::Printf(TEXT("    %s · %s"), Run.IsSkillActiveType(Owned.SkillId) ? TEXT("主动") : TEXT("被动"), *ArchName), 19, ColDim, false);
 	}
 	if (Run.Library.Num() == 0)
@@ -626,7 +633,13 @@ void URougeUIWidget::BuildDraftModal()
 		FString Line1;
 		FString Line2;
 		FLinearColor Bg = BtnBlue;
-		if (Cand.Category == ERougeDraftCategory::NewUnlock)
+		if (Cand.Category == ERougeDraftCategory::GoldFallback)
+		{
+			Line1 = FString::Printf(TEXT("%d 号位 ｜ 金币 +%d"), i + 1, Cand.ToLevel);
+			Line2 = TEXT("没有可用技能时提供补给");
+			Bg = BtnGold;
+		}
+		else if (Cand.Category == ERougeDraftCategory::NewUnlock)
 		{
 			Line1 = FString::Printf(TEXT("%d 号位 ｜ 新技能「%s」"), i + 1, *Name);
 			Line2 = FString::Printf(TEXT("%s · %s · 1 级进库（占 1 格）"), *ArchName, *TypeName);
@@ -635,7 +648,7 @@ void URougeUIWidget::BuildDraftModal()
 		else if (Cand.Category == ERougeDraftCategory::Upgrade)
 		{
 			Line1 = FString::Printf(TEXT("%d 号位 ｜ 升级「%s」Lv%d → Lv%d"), i + 1, *Name, Cand.FromLevel, Cand.ToLevel);
-			Line2 = FString::Printf(TEXT("%s · %s · 占格 +1（%d 级占 %d 格）"), *ArchName, *TypeName, Cand.ToLevel, Cand.ToLevel);
+			Line2 = FString::Printf(TEXT("%s · %s · 仍占 1 格"), *ArchName, *TypeName);
 			Bg = BtnGreen;
 		}
 		else
@@ -674,7 +687,7 @@ void URougeUIWidget::BuildDraftModal()
 	UButton* RefreshBtn = AddModalButton(RefreshLabel, 26, 420.f, 60.f, bCanRefresh, bCanRefresh ? BtnBlue : BtnGray, 22.f);
 	RefreshBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnRefreshClicked);
 
-	AddModalText(TEXT("1 号位来自主导流派池；2、3 号位按主导 / 通用 / 其他 三桶权重抽取（主导归一化后封顶 70%）。"), 20, ColDim, 18.f, false);
+	AddModalText(TEXT("1 主导 · 2 随机 · 3 优先混搭"), 20, ColDim, 18.f, false);
 	AddModalText(TEXT("刷新不会重置保底计数；选中后立即生效并恢复战斗。"), 20, ColDim, 4.f, false);
 	if (Draft.bPityActive)
 	{
@@ -712,7 +725,7 @@ void URougeUIWidget::BuildDraftReplaceModal()
 		const FString OldArch = OldRow ? Core.GetArchetypeDisplayName(OldRow->ArchetypeId) : FString();
 		const FString OldType = Run.IsSkillActiveType(OldId) ? TEXT("主动") : TEXT("被动");
 		const FString Label = FString::Printf(TEXT("丢弃「%s」Lv%d（占 %d 格 · %s · %s）"),
-			*Core.GetSkillDisplayName(OldId), OldLevel, OldLevel, *OldType, *OldArch);
+			*Core.GetSkillDisplayName(OldId), OldLevel, 1, *OldType, *OldArch);
 		UButton* Btn = AddModalButton(Label, 25, 900.f, 62.f, true, BtnRed, i == 0 ? 20.f : 8.f);
 		switch (i)
 		{
@@ -750,7 +763,7 @@ void URougeUIWidget::BuildShopModal()
 	const FRougeCore& Core = GM->GetCore();
 	const FRougeRun& Run = GM->GetRun();
 
-	AddModalText(FString::Printf(TEXT("楼梯间商店 · %s"), *Core.GetFloorDisplayName(Run.GetFloorId())), 42, ColTitle, 0.f, true);
+	AddModalText(FString::Printf(TEXT("补给商店 · %s"), *Core.GetFloorDisplayName(Run.GetFloorId())), 42, ColTitle, 0.f, true);
 	AddModalText(FString::Printf(TEXT("持有金币：%d ｜ 本店上架 %d 件（同件不重复） ｜ 可锁定 %d 件（下次进店保留，未锁定的离店作废）"),
 		Run.Gold, Run.ShopStock.Num(), Core.Tuning.ShopLockCount), 23, ColText, 10.f, false);
 	AddModalText(TEXT("每次购买后该商品价格按表上涨；购买次数达到限购后售罄。"), 20, ColDim, 4.f, false);
@@ -774,9 +787,16 @@ void URougeUIWidget::BuildShopModal()
 		const bool bLocked = Run.IsItemLocked(ItemId);
 		const bool bEnabledCat = FRougeRun::IsCategoryEnabled(Row->Category);
 
-		FString LimitText = Limit > 0
-			? FString::Printf(TEXT("限购 %d/%d"), Count, Limit)
-			: FString::Printf(TEXT("已购 %d 次 · 不限购"), Count);
+		FString LimitText;
+		if (Row->Category == EShopCategory::Revive)
+		{
+			LimitText = FString::Printf(TEXT("当前持有 %d/%d"), Run.RevivesRemaining, FRougeRun::MaxRevives);
+		}
+		else
+		{
+			LimitText = Limit > 0 ? FString::Printf(TEXT("限购 %d/%d"), Count, Limit)
+				: FString::Printf(TEXT("已购 %d 次 · 不限购"), Count);
+		}
 		FString Line1 = FString::Printf(TEXT("【%d】%s ｜ %d 金币 ｜ %s%s"),
 			i + 1, *Name, Price, *LimitText, bLocked ? TEXT(" ｜ 已锁定") : TEXT(""));
 
@@ -804,7 +824,7 @@ void URougeUIWidget::BuildShopModal()
 			switch (Row->Category)
 			{
 			case EShopCategory::RiskMitigation:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Core.Tuning.RiskMitigationAmount);
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Run.ActiveRiskLineId == FName(TEXT("RISK_03")) ? Core.Tuning.FoundryShopCooling : Core.Tuning.RiskMitigationAmount);
 				break;
 			case EShopCategory::RefreshTicket:
 				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次升级三选一额外 +1 次刷新（可累加）"), *CatName);
@@ -822,6 +842,9 @@ void URougeUIWidget::BuildShopModal()
 			case EShopCategory::RefreshBoost:
 				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次刷新主导权重相对 +%.0f%%，只作用一次"),
 					*CatName, Core.Growth.RefreshDominantBonus * 100.f);
+				break;
+			case EShopCategory::Revive:
+				Line2 = TEXT("补充 1 次重生机会，死亡后从本层电梯重新开始");
 				break;
 			default:
 				Line2 = FString::Printf(TEXT("类别：%s"), *CatName);
@@ -935,12 +958,15 @@ void URougeUIWidget::BuildShopModal()
 		}
 		LeaveBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnShopLeaveClicked);
 
-		UButton* AscendBtn = MakeButton(TEXT("确认上楼"), 27, 280.f, 62.f, true, BtnGold);
-		if (UHorizontalBoxSlot* S = BtnRow->AddChildToHorizontalBox(AscendBtn))
+		if (!GM->HasLift())
 		{
-			S->SetPadding(FMargin(10.f, 0.f));
+			UButton* AscendBtn = MakeButton(TEXT("确认上楼"), 27, 280.f, 62.f, true, BtnGold);
+			if (UHorizontalBoxSlot* S = BtnRow->AddChildToHorizontalBox(AscendBtn))
+			{
+				S->SetPadding(FMargin(10.f, 0.f));
+			}
+			AscendBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAscendRequestClicked);
 		}
-		AscendBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnAscendRequestClicked);
 		AddModalWidget(BtnRow, 18.f);
 
 		AddModalText(FString::Printf(TEXT("词条概率（占位概率表）：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%；风险线激活时缓解品稳定上架。"),

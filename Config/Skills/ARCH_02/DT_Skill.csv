@@ -1,0 +1,4 @@
+RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
+SKILL_02_00,流派02-启动技能,ARCH_02,Active,4,True,False,False,False,None,,,,,False
+SKILL_02_01,流派02-主动技能A,ARCH_02,Active,4,False,True,False,False,None,,,,,True
+SKILL_02_02,流派02-被动技能B,ARCH_02,Passive,4,False,True,False,False,Knife,可改造小刀,,,,False

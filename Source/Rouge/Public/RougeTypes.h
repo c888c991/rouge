@@ -32,7 +32,8 @@ enum class EShopCategory : uint8
 	PassiveSlot UMETA(DisplayName = "被动技能槽扩展"),
 	AffixReroll UMETA(DisplayName = "武器词条重塑"),
 	StatBoost UMETA(DisplayName = "基础数值提升"),
-	RefreshBoost UMETA(DisplayName = "刷新倾向增幅器")
+	RefreshBoost UMETA(DisplayName = "刷新倾向增幅器"),
+	Revive UMETA(DisplayName = "重生机会")
 };
 
 /** 技能库三态 */
@@ -102,6 +103,22 @@ struct FSkillRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FString Description;
+
+	/** 已拥有任一技能即可进入新解锁池，使用 | 分隔技能 ID。空表示无前置。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString RequiredAnySkills;
+
+	/** 必须已经激活指定流派的风险线。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName RequiredRiskArchetype;
+
+	/** 同组技能互斥，空值表示无互斥组。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FName ExclusiveGroup;
+
+	/** 是否可作为流派专属保底候选。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool PityEligible = true;
 };
 
 /** DT_GrowthParams：成长/权重全局参数（单行） */
@@ -654,6 +671,58 @@ struct FGreyboxTuningRow : public FTableRowBase
 	/** 追击路线复查间隔秒数 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float EnemyRepathTime = 0.45f;
+
+	// M5.5 Foundry tuning (CSV).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryMarkDuration = 5.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryMarkDurationUpgraded = 8.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryStarterCooldown = 12.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryPulseCooldown = 10.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryCoolCooldown = 15.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryBurstRadius = 180.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryBurstDamage = 12.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryStarterBonus = 0.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryHeatPerBurst = 15.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryManualCooling = 30.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryReloadCooling = 15.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryReloadCooldown = 5.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryQuietDelay = 4.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryQuietCoolingRate = 10.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryShopCooling = 35.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryChainRadius = 200.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryChainRadiusUpgraded = 320.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryFurnaceBonusDamage = 8.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryExternalBonusDamage = 6.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryFuseSuppression = 8.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryFuseSuppressionUpgraded = 4.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryPulseStun = 0.35f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryChainSpeedMultiplier = 1.15f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryChainCooldown = 6.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	float FoundryChainSpeedDuration = 1.5f;
 };
 
 /** DT_RiskLine：风险资源/致命线 */

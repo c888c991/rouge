@@ -347,7 +347,7 @@ void FRougeRun::Init(const FRougeCore* InCore, int32 Seed)
 	Library.Reset();
 	LibraryCap = Core ? Core->Growth.LibraryCapDefault : 8;
 	ActiveCap = Core ? Core->Growth.ActiveCapDefault : 3;
-	PassiveCap = Core ? Core->Tuning.PassiveCapDefault : 5;
+	PassiveCap = LibraryCap;
 	FloorIndex = 0;
 	WaveIndex = 1;
 	Level = 1;
@@ -356,6 +356,8 @@ void FRougeRun::Init(const FRougeCore* InCore, int32 Seed)
 	PendingLevelUps = 0;
 	PityCounter = 0;
 	StatBoostCount = 0;
+	bRevivesEnabled = false;
+	RevivesRemaining = 0;
 	PendingBonusRefreshes = 0;
 	PendingRefreshBoosts = 0;
 	PlayerHP = GetPlayerMaxHP();
@@ -436,12 +438,7 @@ bool FRougeRun::SelectStarter(FName SkillId, FString* OutError)
 
 int32 FRougeRun::GetSlotsUsed() const
 {
-	int32 Sum = 0;
-	for (const FRougeOwnedSkill& Owned : Library)
-	{
-		Sum += Owned.Level;
-	}
-	return Sum;
+	return Library.Num();
 }
 
 int32 FRougeRun::GetActiveCount() const
@@ -639,7 +636,7 @@ ESkillLibraryState FRougeRun::GetLibraryState(int32* OutFreeSlots) const
 	{
 		*OutFreeSlots = Free;
 	}
-	if (const FDraftStateWeightRow* Row = FindStateRow(Free))
+	if (const FDraftStateWeightRow* Row = FindStateRow(Free == 0 ? 0 : (GetSlotsUsed() <= FMath::FloorToInt(.7f * LibraryCap) ? 3 : 1)))
 	{
 		if (Row->SlotsFreeMin == 0)
 		{
@@ -669,9 +666,31 @@ FRougeSlotWeights FRougeRun::ComputeSlotWeights(bool bHasDominant, bool bHasGene
 	{
 		return W;
 	}
-	float WD = bHasDominant ? Core->Growth.BaseWeightDominant * (1.f + DominantRelativeBonus) : 0.f;
-	float WG = bHasGeneric ? Core->Growth.BaseWeightGeneric : 0.f;
-	float WO = bHasOther ? Core->Growth.BaseWeightOther : 0.f;
+	int32 DominantCount = 0;
+	const FName Dominant = GetDominantArchetype();
+	for (const FRougeOwnedSkill& Owned : Library)
+	{
+		const FSkillRow* Row = Core->FindSkill(Owned.SkillId);
+		if (Row && Row->ArchetypeId == Dominant) DominantCount += Owned.Level;
+	}
+	const auto Multiplier = [](int32 Count) { return 1.f + FMath::Min(.20f, .02f * Count); };
+	float WD = bHasDominant ? Core->Growth.BaseWeightDominant * Multiplier(DominantCount) * (1.f + DominantRelativeBonus) : 0.f;
+	float WG = bHasGeneric ? Core->Growth.BaseWeightGeneric * Multiplier(GetGenericCount()) : 0.f;
+	float OtherMultiplier = 0.f;
+	int32 OtherCount = 0;
+	for (const auto& Pair : Core->Archetypes)
+	{
+		if (Pair.Key == Dominant || Pair.Value.IsGeneric) continue;
+		int32 Count = 0;
+		for (const FRougeOwnedSkill& Owned : Library)
+		{
+			const FSkillRow* Row = Core->FindSkill(Owned.SkillId);
+			if (Row && Row->ArchetypeId == Pair.Key) Count += Owned.Level;
+		}
+		OtherMultiplier += Multiplier(Count);
+		++OtherCount;
+	}
+	float WO = bHasOther ? Core->Growth.BaseWeightOther * (OtherCount ? OtherMultiplier / OtherCount : 1.f) : 0.f;
 
 	const float Total = WD + WG + WO;
 	if (Total <= KINDA_SMALL_NUMBER)
@@ -718,6 +737,7 @@ bool FRougeRun::CanAddNewSkillNow(const FSkillRow& Skill) const
 	// 主动技能受主动上限约束；被动技能受被动容量约束（被动槽扩展只加 PassiveCap）
 	if (Skill.SkillType == ESkillType::Active)
 	{
+		if (NextSlots > Core->Growth.LibraryCapDefault && GetSlotsUsed() >= Core->Growth.LibraryCapDefault) return false;
 		const int32 NextActive = GetActiveCount() + 1;
 		if (NextActive > ActiveCap || NextActive > Core->Growth.ActiveCapHard)
 		{
@@ -742,7 +762,7 @@ bool FRougeRun::CanUpgradeNow() const
 		return false;
 	}
 	// 升级 +1 格：任何情况不得超过硬上限（已满默认占格时仍可升级，直到硬上限）
-	return GetSlotsUsed() + 1 <= Core->Growth.LibraryCapHard;
+	return GetSlotsUsed() <= Core->Growth.LibraryCapHard;
 }
 
 bool FRougeRun::CanReplaceWith(FName NewSkillId, FName DiscardSkillId) const
@@ -782,7 +802,8 @@ bool FRougeRun::CanReplaceWith(FName NewSkillId, FName DiscardSkillId) const
 		return false;
 	}
 	// 占格：旧技能整体移除（不返还等级），新技能 1 级 → 占格 = 旧占格 - 旧等级 + 1
-	const int32 NewSlots = GetSlotsUsed() - Old->Level + 1;
+	const int32 NewSlots = GetSlotsUsed();
+	if (NewActive > Core->Growth.LibraryCapDefault || NewSlots - NewPassive > Core->Growth.LibraryCapDefault) return false;
 	if (NewSlots > Core->Growth.LibraryCapHard)
 	{
 		return false;
@@ -819,7 +840,7 @@ bool FRougeRun::IsSkillAllowedInPool(const FSkillRow& Row, FName DominantArchety
 {
 	// 外援版（GrantsLethalRisk=False）正常入池，不产生第二致命线；
 	// 非主导流派的致命技能（GrantsLethalRisk=True 且非外援版）不得入池，只允许其外援版出现。
-	if (Row.GrantsLethalRisk && !Row.IsExternalVersion && Row.ArchetypeId != DominantArchetype)
+	if (Row.GrantsLethalRisk && IsRiskLineActive() && GetActiveRiskLine()->ArchetypeId != Row.ArchetypeId)
 	{
 		return false;
 	}
@@ -844,9 +865,33 @@ TArray<FName> FRougeRun::CollectPool(ERougeDraftCategory Category, int32 Bucket,
 		{
 			continue;
 		}
-		if (!IsSkillAllowedInPool(*Row, DominantArchetype))
+		if (Category != ERougeDraftCategory::Upgrade)
 		{
-			continue;
+			if (!IsSkillAllowedInPool(*Row, DominantArchetype)
+				|| Row->WeaponTarget == EWeaponTarget::Secondary || Row->WeaponTarget == EWeaponTarget::Consumable)
+				continue;
+
+			TArray<FString> Required;
+			Row->RequiredAnySkills.ParseIntoArray(Required, TEXT("|"), true);
+			if (Required.Num() > 0 && !Required.ContainsByPredicate([this](const FString& Skill)
+				{ return IsSkillOwned(FName(*Skill)); })) continue;
+
+			if (!Row->RequiredRiskArchetype.IsNone())
+			{
+				const FRiskLineRow* Risk = GetActiveRiskLine();
+				if (!Risk || (Row->RequiredRiskArchetype == FName(TEXT("Other"))
+					? Risk->ArchetypeId == Row->ArchetypeId : Risk->ArchetypeId != Row->RequiredRiskArchetype)) continue;
+			}
+			if (!Row->ExclusiveGroup.IsNone())
+			{
+				bool bConflict = false;
+				for (const FRougeOwnedSkill& Owned : Library)
+				{
+					const FSkillRow* Existing = Core->FindSkill(Owned.SkillId);
+					bConflict |= Existing && Existing->ExclusiveGroup == Row->ExclusiveGroup;
+				}
+				if (bConflict) continue;
+			}
 		}
 		const bool bGeneric = Core->IsGenericArchetype(Row->ArchetypeId);
 		bool bInBucket = false;
@@ -952,7 +997,8 @@ void FRougeRun::GenerateDraftCandidates()
 	const int32 Free = GetFreeSlots();
 	Draft.FreeSlots = Free;
 	Draft.State = GetLibraryState();
-	const FDraftStateWeightRow* StateRow = FindStateRow(Free);
+	const FDraftStateWeightRow* StateRow = FindStateRow(Free == 0 ? 0 :
+		(GetSlotsUsed() <= FMath::FloorToInt(.7f * LibraryCap) ? 3 : 1));
 	if (!StateRow)
 	{
 		return;
@@ -975,6 +1021,11 @@ void FRougeRun::GenerateDraftCandidates()
 			for (int32 c = 0; c < 3; ++c)
 			{
 				PityPools[c] = CollectPool((ERougeDraftCategory)c, 0, Chosen, Dominant, Free, PityArch);
+				PityPools[c].RemoveAll([this](FName Id)
+				{
+					const FSkillRow* Row = Core->FindSkill(Id);
+					return !Row || !Row->PityEligible;
+				});
 			}
 			TArray<float> PityCatW;
 			PityCatW.Init(0.f, 3);
@@ -1039,6 +1090,19 @@ void FRougeRun::GenerateDraftCandidates()
 			}
 		}
 
+		if (Slot == 2)
+		{
+			bool bHasMix = false;
+			for (int32 Category = 0; Category < 3; ++Category)
+			{
+				bHasMix |= CatWeights[Category] > 0.f && (Pools[Category][1].Num() > 0 || Pools[Category][2].Num() > 0);
+			}
+			if (bHasMix)
+			{
+				for (auto& Pool : Pools) Pool[0].Reset();
+			}
+		}
+
 		// ① 选类别：按三态权重组，仅在「该类别有可用候选」的类别里按权抽取
 		TArray<float> CatW;
 		CatW.Init(0.f, 3);
@@ -1065,7 +1129,10 @@ void FRougeRun::GenerateDraftCandidates()
 		const int32 Cat = PickIndexWeighted(CatW);
 		if (Cat < 0)
 		{
-			break; // 没有任何可用候选
+			FRougeDraftCandidate& Fallback = Draft.Candidates.AddDefaulted_GetRef();
+			Fallback.Category = ERougeDraftCategory::GoldFallback;
+			Fallback.ToLevel = Core->Tuning.EnemyGoldDropAmount;
+			continue;
 		}
 
 		// ② 选桶：1 号位固定主导桶；2/3 号位按基础权重（归一化 + 主导封顶 70%）
@@ -1098,7 +1165,25 @@ void FRougeRun::GenerateDraftCandidates()
 		}
 
 		// ③ 在桶内均匀抽一个技能
-		const FName Picked = PickList[Rng.RandRange(0, PickList.Num() - 1)];
+		TArray<float> SkillWeights;
+		for (FName CandidateId : PickList)
+		{
+			const FSkillRow* CandidateRow = Core->FindSkill(CandidateId);
+			int32 ArchCount = 0;
+			int32 PoolCount = 0;
+			for (const FRougeOwnedSkill& Owned : Library)
+			{
+				const FSkillRow* OwnedRow = Core->FindSkill(Owned.SkillId);
+				if (OwnedRow && OwnedRow->ArchetypeId == CandidateRow->ArchetypeId) ArchCount += Owned.Level;
+			}
+			for (FName PoolId : PickList)
+			{
+				if (Core->FindSkill(PoolId)->ArchetypeId == CandidateRow->ArchetypeId) ++PoolCount;
+			}
+			SkillWeights.Add((1.f + FMath::Min(.2f, .02f * ArchCount)) / FMath::Max(1, PoolCount));
+		}
+		const int32 PickIndex = PickIndexWeighted(SkillWeights);
+		const FName Picked = PickList[FMath::Max(0, PickIndex)];
 		Chosen.Add(Picked);
 
 		FRougeDraftCandidate Cand;
@@ -1135,7 +1220,7 @@ void FRougeRun::GenerateDraftCandidates()
 				continue;
 			}
 			// 保底候选不得被满库兜底替换掉（保底同样受 MinUpgradeOptions 约束）
-			if (Draft.bPityActive && i == 0)
+			if (Draft.bPityActive && i == 0 && Draft.bPitySatisfied)
 			{
 				const FSkillRow* Protected = Core->FindSkill(Draft.Candidates[i].SkillId);
 				if (Protected && Protected->ArchetypeId == GetPityArchetype())
@@ -1238,6 +1323,19 @@ bool FRougeRun::ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId, 
 		return Fail(TEXT("候选下标越界"));
 	}
 	const FRougeDraftCandidate Cand = Draft.Candidates[CandidateIndex];
+	const bool bDisplayedSpecialty = Draft.Candidates.ContainsByPredicate([this](const FRougeDraftCandidate& Option)
+	{
+		const FSkillRow* Row = Core->FindSkill(Option.SkillId);
+		return Row && Row->ArchetypeId == GetPityArchetype() && Row->PityEligible;
+	});
+	if (Cand.Category == ERougeDraftCategory::GoldFallback)
+	{
+		Gold += Cand.ToLevel;
+		if (bDisplayedSpecialty) PityCounter = 0;
+		Draft.bActive = false;
+		Draft.Candidates.Reset();
+		return true;
+	}
 	const FSkillRow* Row = Core->FindSkill(Cand.SkillId);
 	if (!Row)
 	{
@@ -1298,6 +1396,7 @@ bool FRougeRun::ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId, 
 
 	// 获得首个 GrantsLethalRisk 技能时激活唯一一条致命风险线（升级到已有致命技能时幂等）
 	NotifySkillAcquired(Cand.SkillId);
+	if (bDisplayedSpecialty) PityCounter = 0;
 
 	Draft.bActive = false;
 	Draft.Candidates.Reset();
@@ -1402,7 +1501,7 @@ void FRougeRun::NotifySkillAcquired(FName SkillId)
 	}
 	if (IsRiskLineActive())
 	{
-		RiskValue = FMath::Max(0.f, Core->Tuning.RiskGainOnAcquire);
+		RiskValue = ActiveRiskLineId == FName(TEXT("RISK_03")) ? 0.f : FMath::Max(0.f, Core->Tuning.RiskGainOnAcquire);
 	}
 }
 
@@ -1422,7 +1521,7 @@ void FRougeRun::MitigateRisk()
 	{
 		return;
 	}
-	RiskValue = FMath::Max(0.f, RiskValue - Core->Tuning.RiskMitigationAmount);
+	RiskValue = FMath::Max(0.f, RiskValue - (ActiveRiskLineId == FName(TEXT("RISK_03")) ? Core->Tuning.FoundryShopCooling : Core->Tuning.RiskMitigationAmount));
 }
 
 bool FRougeRun::IsRiskWarning() const
@@ -1481,7 +1580,7 @@ int32 FRougeRun::GetWeaponModLevel(EWeaponTarget Weapon) const
 	for (const FRougeOwnedSkill& Owned : Library)
 	{
 		const FSkillRow* Row = Core->FindSkill(Owned.SkillId);
-		if (Row && Row->WeaponTarget == Weapon)
+		if (Row && Row->WeaponTarget == Weapon && Owned.SkillId != FName(TEXT("RF_PISTOL")) && Owned.SkillId != FName(TEXT("RF_KNIFE")))
 		{
 			Sum += Owned.Level;
 		}
@@ -1624,7 +1723,7 @@ int32 FRougeRun::GetPassiveCapHard() const
 	{
 		return PassiveCap;
 	}
-	return FMath::Min(Core->Tuning.PassiveCapHard, Core->Growth.LibraryCapHard);
+	return Core->Growth.LibraryCapHard;
 }
 
 int32 FRougeRun::GetPlayerMaxHP() const
@@ -1731,7 +1830,8 @@ bool FRougeRun::IsCategoryEnabled(EShopCategory Category)
 		|| Category == EShopCategory::PassiveSlot
 		|| Category == EShopCategory::AffixReroll
 		|| Category == EShopCategory::StatBoost
-		|| Category == EShopCategory::RefreshBoost;
+		|| Category == EShopCategory::RefreshBoost
+		|| Category == EShopCategory::Revive;
 }
 
 bool FRougeRun::HasWeaponForShopItem(FName ItemId) const
@@ -1772,13 +1872,17 @@ bool FRougeRun::CanItemAppearInStock(FName ItemId) const
 	{
 		return false;
 	}
+	if (Row->Category == EShopCategory::Revive && (!bRevivesEnabled || RevivesRemaining >= MaxRevives))
+	{
+		return false;
+	}
 	// 缓解品只在风险线激活后上架（购买后才有可降的风险值）
 	if (Row->Category == EShopCategory::RiskMitigation && !IsRiskLineActive())
 	{
 		return false;
 	}
 	// 被动槽扩展达到容量硬上限后不再上架
-	if (Row->Category == EShopCategory::PassiveSlot && PassiveCap >= GetPassiveCapHard())
+	if (Row->Category == EShopCategory::PassiveSlot && LibraryCap >= GetPassiveCapHard())
 	{
 		return false;
 	}
@@ -1796,7 +1900,7 @@ int32 FRougeRun::GetItemPrice(FName ItemId) const
 	{
 		return 0;
 	}
-	return Row->Price + Row->PriceGrowthPerPurchase * GetItemPurchaseCount(ItemId);
+	return Row->Price + Row->PriceGrowthPerPurchase * (GetItemPurchaseCount(ItemId) + (Row->Category == EShopCategory::RiskMitigation ? FloorIndex : 0));
 }
 
 int32 FRougeRun::GetItemPurchaseCount(FName ItemId) const
@@ -1857,9 +1961,13 @@ bool FRougeRun::CanBuyItem(FName ItemId, FString* OutReason) const
 	{
 		return Fail(TEXT("当前没有激活的致命风险线"));
 	}
-	if (Row->Category == EShopCategory::PassiveSlot && PassiveCap >= GetPassiveCapHard())
+	if (Row->Category == EShopCategory::PassiveSlot && LibraryCap >= GetPassiveCapHard())
 	{
 		return Fail(TEXT("被动容量已达硬上限"));
+	}
+	if (Row->Category == EShopCategory::Revive && (!bRevivesEnabled || RevivesRemaining >= MaxRevives))
+	{
+		return Fail(TEXT("重生机会已满或本关不可补购"));
 	}
 	const int32 Price = GetItemPrice(ItemId);
 	if (Gold < Price)
@@ -1897,6 +2005,17 @@ void FRougeRun::OpenShop()
 		if (!MitigationId.IsNone() && CanItemAppearInStock(MitigationId) && !ShopStock.Contains(MitigationId))
 		{
 			ShopStock.Add(MitigationId);
+		}
+	}
+
+	// An empty revive balance should never require rerolling the shop.
+	for (const FName& Id : Core->ShopItemOrder)
+	{
+		if (Core->ShopItems.FindChecked(Id).Category == EShopCategory::Revive
+			&& !ShopStock.Contains(Id) && CanItemAppearInStock(Id))
+		{
+			ShopStock.Add(Id);
+			break;
 		}
 	}
 
@@ -1966,7 +2085,8 @@ bool FRougeRun::BuyItem(FName ItemId, FString* OutReason)
 		break;
 	case EShopCategory::PassiveSlot:
 		// 每局限购 1 次；只加被动容量，不绕过满库替换、不突破硬上限
-		PassiveCap = FMath::Min(PassiveCap + Core->Tuning.PassiveSlotIncrement, GetPassiveCapHard());
+		LibraryCap = FMath::Min(LibraryCap + Core->Tuning.PassiveSlotIncrement, GetPassiveCapHard());
+		PassiveCap = LibraryCap;
 		break;
 	case EShopCategory::AffixReroll:
 		// 进入「选一条词条重塑」子界面（价格递增由 PriceGrowthPerPurchase 生效）
@@ -1979,6 +2099,9 @@ bool FRougeRun::BuyItem(FName ItemId, FString* OutReason)
 	case EShopCategory::RefreshBoost:
 		// 下一次刷新的主导权重相对增幅，只作用一次、用后消耗
 		PendingRefreshBoosts += 1;
+		break;
+	case EShopCategory::Revive:
+		++RevivesRemaining;
 		break;
 	default:
 		break;

@@ -16,6 +16,7 @@ EXPECTED_COLUMNS = {
         "RowName", "DisplayName", "ArchetypeId", "SkillType", "MaxLevel",
         "IsStarter", "InNormalPool", "GrantsLethalRisk", "IsExternalVersion",
         "WeaponTarget", "Description",
+        "RequiredAnySkills", "RequiredRiskArchetype", "ExclusiveGroup", "PityEligible",
     ],
     "DT_GrowthParams.csv": [
         "RowName", "LibraryCapDefault", "ActiveCapDefault", "LibraryCapHard",
@@ -73,13 +74,14 @@ EXPECTED_COLUMNS = {
         "ChipLifetime", "MarkLifetime", "MaxChips", "MaxMarks",
         "CombatVolume", "JumpGravityScale", "JumpAirControl", "LandingDip",
         "LandingDuration", "GroundGrip", "EnemyRepathTime",
+        "FoundryMarkDuration", "FoundryMarkDurationUpgraded", "FoundryStarterCooldown", "FoundryPulseCooldown", "FoundryCoolCooldown", "FoundryBurstRadius", "FoundryBurstDamage", "FoundryStarterBonus", "FoundryHeatPerBurst", "FoundryManualCooling", "FoundryReloadCooling", "FoundryReloadCooldown", "FoundryQuietDelay", "FoundryQuietCoolingRate", "FoundryShopCooling", "FoundryChainRadius", "FoundryChainRadiusUpgraded", "FoundryFurnaceBonusDamage", "FoundryExternalBonusDamage", "FoundryFuseSuppression", "FoundryFuseSuppressionUpgraded", "FoundryPulseStun", "FoundryChainSpeedMultiplier", "FoundryChainCooldown", "FoundryChainSpeedDuration",
     ],
 }
 
 ENUMS = {
     "SkillType": {"Active", "Passive"},
     "WeaponTarget": {"None", "Pistol", "Knife", "Secondary", "Consumable"},
-    "Category": {"RiskMitigation", "RefreshTicket", "PassiveSlot", "AffixReroll", "StatBoost", "RefreshBoost"},
+    "Category": {"RiskMitigation", "RefreshTicket", "PassiveSlot", "AffixReroll", "StatBoost", "RefreshBoost", "Revive"},
 }
 
 errors = []
@@ -150,6 +152,7 @@ def check_archetype(rows):
 
 def check_skill(rows, generic, non_generic):
     starters = {}
+    skill_ids = {row["RowName"] for row in rows}
     for row in rows:
         name = row["RowName"]
         archetype = row["ArchetypeId"].strip()
@@ -160,6 +163,13 @@ def check_skill(rows, generic, non_generic):
         lethal = as_bool(row["GrantsLethalRisk"], "DT_Skill", name, "GrantsLethalRisk")
         external = as_bool(row["IsExternalVersion"], "DT_Skill", name, "IsExternalVersion")
         target = row["WeaponTarget"].strip()
+        as_bool(row["PityEligible"], "DT_Skill", name, "PityEligible")
+        for required in filter(None, row["RequiredAnySkills"].split("|")):
+            if required not in skill_ids:
+                err(f"技能 {name} 引用了不存在的前置技能 {required}")
+        risk = row["RequiredRiskArchetype"].strip()
+        if risk and risk != "Other" and risk not in non_generic:
+            err(f"技能 {name} 的风险前置流派不存在 {risk}")
 
         if skill_type not in ENUMS["SkillType"]:
             err(f"技能 {name} SkillType 非法: {skill_type}")
@@ -379,6 +389,7 @@ def check_greybox_tuning(rows):
         "MoveAcceleration", "MoveBrake", "StrideLength", "FlashSeconds",
         "ImpactPush", "EnemySpacing", "ChipLifetime", "MarkLifetime",
         "JumpGravityScale", "LandingDuration", "GroundGrip", "EnemyRepathTime",
+        "FoundryMarkDuration", "FoundryMarkDurationUpgraded", "FoundryStarterCooldown", "FoundryPulseCooldown", "FoundryCoolCooldown", "FoundryBurstRadius", "FoundryBurstDamage", "FoundryStarterBonus", "FoundryHeatPerBurst", "FoundryManualCooling", "FoundryReloadCooling", "FoundryReloadCooldown", "FoundryQuietDelay", "FoundryQuietCoolingRate", "FoundryShopCooling", "FoundryChainRadius", "FoundryChainRadiusUpgraded", "FoundryFurnaceBonusDamage", "FoundryExternalBonusDamage", "FoundryFuseSuppression", "FoundryFuseSuppressionUpgraded", "FoundryPulseStun", "FoundryChainSpeedMultiplier", "FoundryChainCooldown", "FoundryChainSpeedDuration",
     ]
     for column in positive_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)

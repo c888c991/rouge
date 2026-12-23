@@ -4,6 +4,25 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWave.h"
 
+void ARougeFeedback::HeatMarker(FVector Point)
+{
+	Place(Marks, Point, FVector(11.f), FLinearColor(6.f, 1.35f, .08f), .085f);
+}
+
+void ARougeFeedback::HeatBurst(FVector Point, float Radius)
+{
+	Point.Z -= 48.f;
+	for (int32 Index = 0; Index < 12; ++Index)
+	{
+		const float Angle = Index * 2.f * PI / 12.f;
+		const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+		Place(Marks, Point + Out * Radius, FVector(13.f, 13.f, 9.f), FLinearColor(7.f, 1.7f, .09f), .22f);
+		auto& Chip = Place(Debris, Point + Out * 18.f + FVector(0, 0, 18), FVector(8.f), FLinearColor(6.f, 2.5f, .12f), .28f);
+		Chip.Velocity = Out * 310.f + FVector(0, 0, 240.f);
+	}
+	Sound(TEXT("Wall"), .72f);
+}
+
 ARougeFeedback::ARougeFeedback()
 {
 	PrimaryActorTick.bCanEverTick = true;

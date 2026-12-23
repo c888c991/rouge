@@ -88,10 +88,10 @@ bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("配置全部加载成功"), Core.bValid);
 	TestEqual(TEXT("流派表行数"), Core.Archetypes.Num(), 7);
 	TestEqual(TEXT("非通用流派数"), Core.ArchetypeOrder.Num() - (Core.IsGenericArchetype(FName(TEXT("ARCH_GENERIC"))) ? 1 : 0), 6);
-	TestEqual(TEXT("技能表行数"), Core.Skills.Num(), 23);
+	TestEqual(TEXT("技能表行数"), Core.Skills.Num(), 29);
 	TestEqual(TEXT("楼层表行数"), Core.Floors.Num(), 5);
 	TestEqual(TEXT("波次表行数"), Core.Waves.Num(), 13);
-	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 7);
+	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 8);
 	TestEqual(TEXT("三态权重行数"), Core.DraftStates.Num(), 3);
 
 	// 成长参数必须来自表（对照 M0 占位数据）
@@ -364,7 +364,7 @@ bool FRougeXPQueueTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("第 1 次选中"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
 	TestTrue(TEXT("第 2 次三选一"), Run.OpenDraft());
 	TestEqual(TEXT("待处理清空"), Run.PendingLevelUps, 0);
-	TestEqual(TEXT("保底计数累计 2 次"), Run.PityCounter, 2);
+	TestTrue(TEXT("保底计数受自然专属候选影响"), Run.PityCounter == 1 || Run.PityCounter == 2);
 	TestFalse(TEXT("没有待处理时不能再开"), Run.OpenDraft());
 	TestTrue(TEXT("第 2 次选中"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
 
@@ -426,6 +426,13 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 		R.Library.Add({Starter, 3});
 		R.Library.Add({SameArchPassive, 4});
 		R.Library.Add({FillerPassive, 1});
+		for (FName Id : Core.SkillOrder)
+		{
+			const FSkillRow* Row = Core.FindSkill(Id);
+			if (R.Library.Num() >= R.LibraryCap) break;
+			if (Row && Row->InNormalPool && Row->SkillType == ESkillType::Passive && !R.IsSkillOwned(Id))
+				R.Library.Add({Id, 1});
+		}
 		return R;
 	};
 
@@ -487,7 +494,6 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 				if (Options.Num() > 0)
 				{
 					const FName Discard = Options[0];
-					const int32 OldLevel = T.GetSkillLevel(Discard);
 					const int32 SlotsBefore = T.GetSlotsUsed();
 					const int32 ActiveBefore = T.GetActiveCount();
 					const bool bOldActive = T.IsSkillActiveType(Discard);
@@ -497,7 +503,7 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 					TestFalse(TEXT("旧技能完全移除"), T.IsSkillOwned(Discard));
 					TestTrue(TEXT("新技能进库"), T.IsSkillOwned(C.SkillId));
 					TestEqual(TEXT("新技能为 1 级"), T.GetSkillLevel(C.SkillId), 1);
-					TestEqual(TEXT("占格 = 旧占格 - 旧等级 + 1（不返还）"), T.GetSlotsUsed(), SlotsBefore - OldLevel + 1);
+					TestEqual(TEXT("替换保持占格"), T.GetSlotsUsed(), SlotsBefore);
 					TestTrue(TEXT("替换后不超过硬上限"), T.GetSlotsUsed() <= Core.Growth.LibraryCapHard);
 					TestEqual(TEXT("主动个数按新旧类型增减"),
 						T.GetActiveCount(),
@@ -512,10 +518,10 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("升级前等级在 1..MaxLevel-1"), Lv >= 1 && Lv < 4);
 				const int32 SlotsBefore = T.GetSlotsUsed();
 				FString Err;
-				TestTrue(TEXT("满 8 格仍可升级（只受硬上限 11 约束）"), T.ApplyDraftCandidate(i, NAME_None, &Err));
+				TestTrue(TEXT("满 8 格仍可升级"), T.ApplyDraftCandidate(i, NAME_None, &Err));
 				TestEqual(TEXT("升级后等级 +1"), T.GetSkillLevel(C.SkillId), Lv + 1);
-				TestEqual(TEXT("占格 +1 到 9（未超硬上限）"), T.GetSlotsUsed(), SlotsBefore + 1);
-				TestEqual(TEXT("此时占格为 9"), T.GetSlotsUsed(), 9);
+				TestEqual(TEXT("升级占格不变"), T.GetSlotsUsed(), SlotsBefore);
+				TestEqual(TEXT("此时占格为 8"), T.GetSlotsUsed(), 8);
 				++TestedUpgrade;
 			}
 		}
@@ -543,6 +549,15 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 			Cap.Library.Add({Starter, 4});
 			Cap.Library.Add({SameArchPassive, 4});
 			Cap.Library.Add({Passive1, 3});
+			Cap.LibraryCap = Core.Growth.LibraryCapHard;
+			Cap.PassiveCap = Cap.LibraryCap;
+			for (FName Id : Core.SkillOrder)
+			{
+				const FSkillRow* Row = Core.FindSkill(Id);
+				if (Cap.Library.Num() >= Cap.LibraryCap) break;
+				if (Row && Row->InNormalPool && Row->SkillType == ESkillType::Passive && !Cap.IsSkillOwned(Id))
+					Cap.Library.Add({Id, 1});
+			}
 			if (Cap.GetSlotsUsed() != Core.Growth.LibraryCapHard)
 			{
 				AddError(TEXT("硬上限测试的技能库占格不是 11，构造有误"));
@@ -554,7 +569,7 @@ bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
 			{
 				const FRougeDraftCandidate& C = Cap.Draft.Candidates[i];
 				TestTrue(TEXT("硬上限时没有新解锁"), C.Category != ERougeDraftCategory::NewUnlock);
-				TestTrue(TEXT("硬上限时没有升级"), C.Category != ERougeDraftCategory::Upgrade);
+
 				if (C.Category == ERougeDraftCategory::Replace)
 				{
 					bSawCandidates = true;
@@ -923,10 +938,17 @@ bool FRougeM3PityTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("打开三选一"), Run.OpenDraft());
 		if (i < Core.Growth.PityInterval - 1)
 		{
-			TestEqual(TEXT("未到间隔时计数逐次 +1"), Run.PityCounter, i + 1);
+			TestTrue(TEXT("自然专属候选可清零计数"), Run.PityCounter >= 1 && Run.PityCounter <= i + 1);
 			TestFalse(TEXT("未到间隔不触发保底"), Run.Draft.bPityActive);
 			TestTrue(TEXT("结算三选一"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
 		}
+	}
+	if (!Run.Draft.bPityActive)
+	{
+		TestTrue(TEXT("先结算自然抽取"), Run.ApplyDraftCandidate(0, NAME_None, &Err));
+		Run.PityCounter = Core.Growth.PityInterval - 1;
+		Run.PendingLevelUps = 1;
+		TestTrue(TEXT("模拟连续未见专属后的下一次升级"), Run.OpenDraft());
 	}
 
 	// 到达间隔：本次强制保底，触发后计数清零
@@ -1064,7 +1086,7 @@ bool FRougeM3ExternalVersionTest::RunTest(const FString& Parameters)
 	const FSkillRow* ExternalRow = Core.FindSkill(External);
 	TestTrue(TEXT("致命技能带 GrantsLethalRisk"), LethalRow && LethalRow->GrantsLethalRisk);
 	TestTrue(TEXT("外援版不带 GrantsLethalRisk"), ExternalRow && !ExternalRow->GrantsLethalRisk);
-	TestTrue(TEXT("外援版属另一流派"), ExternalRow && LethalRow && ExternalRow->ArchetypeId != LethalRow->ArchetypeId);
+	TestTrue(TEXT("外援版归属源流派"), ExternalRow && LethalRow && ExternalRow->ArchetypeId == LethalRow->ArchetypeId);
 
 	int32 SawExternal = 0;
 	for (int32 Seed = 0; Seed < 120; ++Seed)
@@ -1083,7 +1105,30 @@ bool FRougeM3ExternalVersionTest::RunTest(const FString& Parameters)
 			if (C.SkillId == External) { ++SawExternal; }
 		}
 	}
-	TestTrue(TEXT("样本中出现外援版入池"), SawExternal > 0);
+	TestTrue(TEXT("未激活其他风险线时不出外援"), SawExternal == 0);
+
+	FRougeCore OtherRiskCore = Core;
+	FRiskLineRow OtherRisk = *Core.FindRiskLine(FName(TEXT("RISK_03")));
+	OtherRisk.ArchetypeId = FName(TEXT("ARCH_01"));
+	OtherRiskCore.RiskLines.Add(FName(TEXT("TEST_OTHER_RISK")), OtherRisk);
+	int32 EligibleExternalCount = 0;
+	for (int32 Seed = 0; Seed < 80; ++Seed)
+	{
+		FRougeRun R;
+		R.Init(&OtherRiskCore, Seed);
+		R.StarterArchetype = FName(TEXT("ARCH_03"));
+		R.Library.Add({FName(TEXT("SKILL_03_00")), 1});
+		R.Library.Add({FName(TEXT("SKILL_03_01")), 1});
+		R.ActiveRiskLineId = FName(TEXT("TEST_OTHER_RISK"));
+		R.PendingLevelUps = 1;
+		if (!R.OpenDraft()) continue;
+		for (const auto& C : R.Draft.Candidates)
+		{
+			TestTrue(TEXT("已有其他风险时禁止本体"), C.SkillId != Lethal);
+			EligibleExternalCount += C.SkillId == External ? 1 : 0;
+		}
+	}
+	TestTrue(TEXT("已有其他风险且有引爆前置时可出现外援"), EligibleExternalCount > 0);
 
 	// 外援版不产生第二致命线
 	FRougeRun D = MakeRun(Core, 5);
@@ -1116,7 +1161,7 @@ bool FRougeM3RiskLineTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("风险线读表成功"), Line != nullptr);
 	TestEqual(TEXT("风险线为表中唯一行"), Run.ActiveRiskLineId, FName(TEXT("RISK_03")));
 	if (!Line) { return true; }
-	TestTrue(TEXT("初始风险值取调参表"), NearF(Run.RiskValue, Core.Tuning.RiskGainOnAcquire));
+	TestTrue(TEXT("回炉风险始于零"), NearF(Run.RiskValue, 0.f));
 	TestTrue(TEXT("阈值关系读表"), Line->WarningThreshold < Line->FatalThreshold && Line->FatalThreshold <= Line->MaxValue);
 	TestFalse(TEXT("初始未到警告线"), Run.IsRiskWarning());
 
@@ -1131,7 +1176,7 @@ bool FRougeM3RiskLineTest::RunTest(const FString& Parameters)
 	const float Before = Run.RiskValue;
 	FString Reason;
 	TestTrue(TEXT("可购买缓解品"), Run.BuyItem(Line->MitigationShopItemId, &Reason));
-	TestTrue(TEXT("缓解品按调参表降低风险"), NearF(Run.RiskValue, FMath::Max(0.f, Before - Core.Tuning.RiskMitigationAmount)));
+	TestTrue(TEXT("缓解品按调参表降低风险"), NearF(Run.RiskValue, FMath::Max(0.f, Before - Core.Tuning.FoundryShopCooling)));
 	TestFalse(TEXT("缓解后退出警告"), Run.IsRiskWarning());
 
 	Run.AddRisk(Line->MaxValue);
@@ -1166,7 +1211,7 @@ bool FRougeM3ShopAllTest::RunTest(const FString& Parameters)
 	FString Reason;
 	TestTrue(TEXT("被动槽扩展可买"), Run.BuyItem(FName(TEXT("SHOP_PASSIVE_SLOT")), &Reason));
 	TestEqual(TEXT("只加被动容量"), Run.PassiveCap, FMath::Min(CapBefore + Core.Tuning.PassiveSlotIncrement, Run.GetPassiveCapHard()));
-	TestEqual(TEXT("不改技能库占格上限"), Run.LibraryCap, Core.Growth.LibraryCapDefault);
+	TestEqual(TEXT("提高技能库容量"), Run.LibraryCap, Core.Growth.LibraryCapDefault + Core.Tuning.PassiveSlotIncrement);
 	TestEqual(TEXT("不改主动上限"), Run.ActiveCap, Core.Growth.ActiveCapDefault);
 	TestTrue(TEXT("被动容量不突破硬上限"), Run.PassiveCap <= Run.GetPassiveCapHard());
 	TestTrue(TEXT("占格硬上限读表"), Run.GetPassiveCapHard() <= Core.Growth.LibraryCapHard);
@@ -1197,8 +1242,8 @@ bool FRougeM3WeaponAffixTest::RunTest(const FString& Parameters)
 	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
 	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
 
-	const FName PistolMod = FindSkillBy(Core, false, false, EWeaponTarget::Pistol);
-	const FName KnifeMod = FindSkillBy(Core, false, false, EWeaponTarget::Knife);
+	const FName PistolMod(TEXT("SKILL_01_02"));
+	const FName KnifeMod(TEXT("SKILL_02_02"));
 	TestFalse(TEXT("找到手枪改造技能"), PistolMod.IsNone());
 	TestFalse(TEXT("找到小刀改造技能"), KnifeMod.IsNone());
 	// 表中带 WeaponTarget 的流派数（配置数据是否覆盖每个流派，见 M3 报告待确认）

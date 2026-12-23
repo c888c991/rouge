@@ -10,6 +10,10 @@ class ARougeEnemy;
 enum class ECombatAction { Ready, Shot, Reload, Swap, Swing, Recover };
 class URougeUIWidget;
 
+/** 公共战斗事件。Derived 为派生效果时，监听者必须自行限制连锁。 */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FRougeCombatEvent, FName, Event, AActor*, Target, float, Amount, bool, Derived);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FRougeSkillChanged, FName, SkillId, int32, Level);
+
 /** 一局内的流程阶段（M2 最小闭环） */
 UENUM()
 enum class ERougePhase : uint8
@@ -17,7 +21,8 @@ enum class ERougePhase : uint8
 	NotStarted,    // 开局六选一
 	Combat,        // 刷怪与战斗
 	Intermission,  // 波次间隔
-	ShopUnlocked,  // 全部波次清空，等待玩家走进商店区
+	ShopUnlocked,  // 清场后可购物或乘梯
+	LiftArrival,   // 等待开门和走出轿厢
 	GameOver       // 玩家阵亡
 };
 
@@ -47,6 +52,27 @@ class ROUGE_API ARougeGameMode : public AGameModeBase
 public:
 	ARougeGameMode();
 
+	UPROPERTY(BlueprintAssignable, Category = "Rouge|Skills")
+	FRougeCombatEvent OnSkillCombatEvent;
+	UPROPERTY(BlueprintAssignable, Category = "Rouge|Skills")
+	FRougeSkillChanged OnSkillChanged;
+
+	UFUNCTION(BlueprintPure, Category = "Rouge|Skills")
+	int32 GetOwnedSkillLevel(FName SkillId) const { return Run.GetSkillLevel(SkillId); }
+
+	UFUNCTION(BlueprintCallable, Category = "Rouge|Skills")
+	void PublishSkillEvent(FName Event, AActor* Target, float Amount = 0.f, bool Derived = false)
+	{
+		OnSkillCombatEvent.Broadcast(Event, Target, Amount, Derived);
+	}
+
+	/** 派生伤害经此入口结算，事件标记为 Derived，避免重复触发普通命中。 */
+	UFUNCTION(BlueprintCallable, Category = "Rouge|Skills")
+	void ApplySkillDamage(AActor* Target, int32 Damage);
+
+	UFUNCTION(BlueprintCallable, Category = "Rouge|Skills")
+	void DispatchSkillInput(int32 Slot, const FVector& Start, const FVector& Direction);
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -58,7 +84,8 @@ public:
 	ERougeOverlay GetOverlay() const { return Overlay; }
 	bool IsReplacePickPending() const { return bReplacePickPending; }
 	FName GetPendingReplaceSkillId() const { return PendingReplaceSkillId; }
-	const FString& GetHintMessage() const { return HintMessage; }
+	const FString& GetHintMessage() const { return InteractionPrompt.IsEmpty() ? HintMessage : InteractionPrompt; }
+	bool HasLift() const { return LiftCab.IsValid(); }
 	const FString& GetShopMessage() const { return ShopMessage; }
 	const FString& GetAffixMessage() const { return AffixMessage; }
 	bool IsRiskFatalDeath() const { return bRiskFatalDeath; }
@@ -94,6 +121,8 @@ public:
 	FVector ApproachPoint(const ARougeEnemy* Self, const FVector& TargetFeet) const;
 	UPROPERTY() TObjectPtr<class ARougeFeedback> Feedback;
 	void UpdateWeapon(float Dt, const FVector& Start, const FVector& Dir, EWeaponTarget Select, bool bReload, bool bAttack);
+	void UseFoundrySkill(int32 Slot, const FVector& Start, const FVector& Direction);
+	FString GetFoundryStatus() const;
 	ECombatAction GetAction() const { return Action; }
 	bool HasKnife() const { return EquippedWeapon == EWeaponTarget::Knife; }
 	float ActionProgress() const { return ActionDuration > 0 ? 1.f - Remaining / ActionDuration : 0.f; }
@@ -149,12 +178,26 @@ private:
 	void OpenShopOverlay();
 	void OpenAffixRerollOverlay();
 	void HandleRiskTick(float DeltaSeconds);
-	void TriggerRiskFatalDeath();
+	void HandlePlayerDeath(bool bFromRisk);
+	void SaveFloorCheckpoint();
 	void ReloadLevel();
 
 	// ---- 数据 ----
 	FRougeCore Core;
 	FRougeRun Run;
+
+	struct FFloorCheckpoint
+	{
+		FRougeRun RunState;
+		int32 Kills = 0;
+		int32 Ammo = 0;
+		EWeaponTarget EquippedWeapon = EWeaponTarget::Pistol;
+		EWeaponTarget PendingWeapon = EWeaponTarget::None;
+		ECombatAction Action = ECombatAction::Ready;
+		float ActionDuration = 0.f;
+		float ActionRemaining = 0.f;
+	};
+	TOptional<FFloorCheckpoint> FloorCheckpoint;
 
 	ERougePhase Phase = ERougePhase::NotStarted;
 	ERougeOverlay Overlay = ERougeOverlay::None;
@@ -181,7 +224,48 @@ private:
 	int32 Ammo = 0;
 	void BeginAction(ECombatAction NewAction, float Seconds);
 	void Strike(const FVector& Start, const FVector& Dir);
-	bool bShopEntryArmed = true;
+	struct FHeatTarget
+	{
+		float MarkTime = 0.f;
+		int32 PistolHits = 0;
+		bool bTransferred = false;
+	};
+	TMap<TWeakObjectPtr<ARougeEnemy>, FHeatTarget> HeatTargets;
+	float HeatMarkerTimer = 0.f;
+	float FoundryCooldowns[3] = {};
+	float FoundryReloadCooldown = 0.f;
+	float FoundryQuietTime = 0.f;
+	float FoundrySuppression = 0.f;
+	bool bFoundryFuseUsed = false;
+	bool bFoundryFirstShot = true;
+	bool bFoundryCoolingBonus = false;
+	bool bFoundryReloadReset = false;
+	bool bApplyingSkillDamage = false;
+	UPROPERTY() TArray<TObjectPtr<AActor>> SkillModules;
+	int32 FoundryCoolingChargesUsed = 0;
+	float FoundryChainCooldown = 0.f;
+	float FoundryExternalCooldown = 0.f;
+	void TickFoundry(float DeltaSeconds);
+	void MarkForHeat(ARougeEnemy* Enemy, float Duration, bool bTransferred = false);
+	bool HasHeatMark(ARougeEnemy* Enemy) const;
+	TArray<ARougeEnemy*> FindHeatNeighbors(const ARougeEnemy* Origin, float Radius) const;
+	bool DetonateHeat(ARougeEnemy* Enemy, bool bFromKnife, int32 DirectDamage = 0);
+	void FoundryOnReload();
+	void ResetFoundryEncounter();
+	// Lift markers in the playable lobby define the two independent E zones.
+	TWeakObjectPtr<class AGreyboxBlock> LiftCab;
+	TWeakObjectPtr<class AGreyboxBlock> LiftCall;
+	TWeakObjectPtr<AActor> LiftDoors[2];
+	FVector ClosedDoorCenters[2];
+	float DoorProgress = 0.f;
+	bool bOpenLift = false;
+	bool bLeavingCab = false;
+	bool bDeparting = false;
+	void TickInteraction(float DeltaSeconds);
+	void UpdateLiftDoors(float DeltaSeconds);
+	void EnterLiftArrival();
+	void AdvanceFloor();
+	FString InteractionPrompt;
 
 	// ---- 三选一 · 替换选丢弃 ----
 	bool bReplacePickPending = false;

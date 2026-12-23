@@ -100,7 +100,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | RowName | 商品 ID |
-| Category | `RiskMitigation` / `RefreshTicket` / `PassiveSlot` / `AffixReroll` / `StatBoost` / `RefreshBoost` |
+| Category | `RiskMitigation` / `RefreshTicket` / `PassiveSlot` / `AffixReroll` / `StatBoost` / `RefreshBoost` / `Revive` |
 | Price / PriceGrowthPerPurchase | 价格与每次购买后的加价 |
 | MaxPurchasesPerRun | 每局限购，0 表示不限；被动槽扩展固定为 1 |
 | StockWeight | 商品池抽取权重，必须 > 0 |

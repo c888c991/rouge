@@ -1,0 +1,5 @@
+RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
+SKILL_GEN_01,通用-伤害提升,ARCH_GENERIC,Passive,4,False,True,False,False,None,计入通用流派独立统计,,,,True
+SKILL_GEN_02,通用-移速提升,ARCH_GENERIC,Passive,4,False,True,False,False,None,,,,,True
+SKILL_GEN_03,通用-换弹速度,ARCH_GENERIC,Passive,4,False,True,False,False,Pistol,改造初始手枪,,,,False
+SKILL_GEN_04,通用-近战伤害,ARCH_GENERIC,Passive,4,False,True,False,False,Knife,改造小刀,,,,False
