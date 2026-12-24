@@ -1,0 +1,12 @@
+{
+  "pid": 31808,
+  "codex": "C:\\Users\\19106\\AppData\\Local\\OpenAI\\Codex\\bin\\6345be12207e4cb0\\codex.exe",
+  "model": "openai/gpt-6-luna",
+  "sandbox": "workspace-write",
+  "resume": null,
+  "worktree": "E:\\workbudy\\spaces\\2026_12_20_20-36-00\\rouge",
+  "log": "E:\\workbudy\\spaces\\2026_12_20_20-36-00\\rouge\\logs\\codex-worker\\20261221-231309.jsonl",
+  "session": null,
+  "escapedJob": true,
+  "startedAt": "2026-12-21T23:13:10"
+}

@@ -4,6 +4,7 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "RougeShapes.h"
+#include "RougeTurret.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -64,7 +65,23 @@ void ARougeEnemy::InitEnemy(ARougeGameMode* Mode, bool bElite)
 	}
 }
 
-void ARougeEnemy::ApplyHit(int32 Damage, FVector Direction)
+void ARougeEnemy::InitBoss(ARougeGameMode* Mode)
+{
+	InitEnemy(Mode, true);
+	bBoss = true;
+	MaxHP *= 3;
+	HP = MaxHP;
+	Armor = FLinearColor(.05f, .8f, 1.f);
+	Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(Armor));
+	using RougeShapes::Box;
+	const FLinearColor Dark(.08f,.12f,.16f);
+	Box(Body, TEXT("BossBack"), {-22,0,24}, {18,49,64}, Dark);
+	Box(Body, TEXT("BossCore"), {19,0,28}, {8,19,24}, Armor);
+	Box(Body, TEXT("BossLeftFin"), {-16,-39,64}, {32,12,38}, Armor);
+	Box(Body, TEXT("BossRightFin"), {-16,39,64}, {32,12,38}, Armor);
+}
+
+void ARougeEnemy::ApplyHit(int32 Damage, FVector Direction, float KnockbackOverride)
 {
 	if (HP <= 0 || !GameMode.IsValid()) return;
 	HP -= Damage;
@@ -73,7 +90,7 @@ void ARougeEnemy::ApplyHit(int32 Damage, FVector Direction)
 	Stun = GameMode->GetCore().Tuning.HitStun;
 	Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(4,3,2));
 	Arm->SetRelativeLocationAndRotation({12,30,22}, FRotator(-55,0,0));
-	const float Push = GameMode->GetCore().Tuning.ImpactPush * (bHeavy ? .5f : 1.f);
+	const float Push = KnockbackOverride >= 0.f ? KnockbackOverride : GameMode->GetCore().Tuning.ImpactPush * (bBoss ? .1f : bHeavy ? .5f : 1.f);
 	AddActorWorldOffset(Direction.GetSafeNormal2D() * Push, true);
 	Body->SetRelativeRotation(FRotator(18,0,0));
 	if (HP <= 0)
@@ -102,11 +119,20 @@ void ARougeEnemy::Tick(float DeltaSeconds)
 		Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(Armor));
 	}
 	const FVector Here = GetActorLocation();
-	const FVector Target = Player->GetActorLocation();
-	const FVector Delta = Target - Here;
+	// 目标选择：默认玩家；炮台更近且未达仇恨上限（MachinistTurretMaxAttackers）时才改打炮台；前摇期间锁定原目标
+	AActor* Target = GM->PickEnemyAttackTarget(Player, Here, FocusTarget.Get(), this);
+	if (Windup > 0 && IsValid(FocusTarget.Get())) Target = FocusTarget.Get();
+	FocusTarget = Target;
+	if (!Target) return;
+	ARougeTurret* TargetTurret = Cast<ARougeTurret>(Target);
+	const FVector TargetLoc = TargetTurret ? TargetTurret->GetActorLocation() + FVector(0, 0, 40) : Target->GetActorLocation();
+	const FVector Delta = TargetLoc - Here;
 	SetActorRotation(FRotator(0, Delta.Rotation().Yaw, 0));
-	const bool bInReach = Delta.Size() <= T.EnemyAttackRange &&
-		!GetWorld()->LineTraceTestByObjectType(Here, Target, FCollisionObjectQueryParams(ECC_WorldStatic));
+	FCollisionQueryParams ReachParams;
+	ReachParams.AddIgnoredActor(this);
+	ReachParams.AddIgnoredActor(Target);
+	const bool bInReach = (TargetTurret ? FVector::Dist2D(Here, TargetTurret->GetActorLocation()) : Delta.Size()) <= T.EnemyAttackRange
+		&& !GetWorld()->LineTraceTestByObjectType(Here, TargetLoc, FCollisionObjectQueryParams(ECC_WorldStatic), ReachParams);
 	if (Windup > 0)
 	{
 		Windup -= DeltaSeconds;
@@ -115,7 +141,11 @@ void ARougeEnemy::Tick(float DeltaSeconds)
 			Cooldown = T.EnemyAttackInterval;
 			Arm->SetRelativeLocationAndRotation({42,30,30}, FRotator::ZeroRotator);
 			Chest->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(Armor));
-			if (bInReach) GM->DamagePlayer(ContactDamage);
+			if (bInReach)
+			{
+				if (TargetTurret) GM->DamageMachinistTurret(TargetTurret, ContactDamage);
+				else GM->DamagePlayer(ContactDamage);
+			}
 		}
 		return;
 	}
@@ -134,7 +164,13 @@ void ARougeEnemy::Tick(float DeltaSeconds)
 		}
 		return;
 	}
-	Chase(*Player, DeltaSeconds);
+	const FVector TargetFeet = TargetTurret ? TargetTurret->GetActorLocation() : Player->GetNavAgentLocation();
+	if (!Chase(TargetFeet, DeltaSeconds) && TargetTurret)
+	{
+		// 炮台落点不可达（寻路失败）时回退继续追击玩家
+		FocusTarget = Player;
+		Chase(Player->GetNavAgentLocation(), DeltaSeconds);
+	}
 }
 
 void ARougeEnemy::StopChasing()
@@ -147,20 +183,20 @@ void ARougeEnemy::StopChasing()
 	RepathRemaining = 0;
 }
 
-void ARougeEnemy::Chase(const APawn& Player, float DeltaSeconds)
+bool ARougeEnemy::Chase(const FVector& TargetFeet, float DeltaSeconds)
 {
 	auto* AI = Cast<AAIController>(GetController());
-	if (!AI) return;
+	if (!AI) return true;
 	RepathRemaining -= DeltaSeconds;
-	if (RepathRemaining > 0) return;
+	if (RepathRemaining > 0) return true;
 	const auto& T = GameMode->GetCore().Tuning;
 	RepathRemaining = T.EnemyRepathTime;
 	const FVector Feet = GetNavAgentLocation();
-	const FVector Goal = GameMode->ApproachPoint(this, Player.GetNavAgentLocation());
+	const FVector Goal = GameMode->ApproachPoint(this, TargetFeet);
 	const bool bStalled = FVector::Dist2D(Feet, LastFeet) < T.EnemyCapsuleRadius * .25f;
 	LastFeet = Feet;
 	if (!bStalled && AI->GetMoveStatus() == EPathFollowingStatus::Moving &&
-		FVector::Dist(LastGoal, Goal) < T.EnemyCapsuleRadius * .5f) return;
+		FVector::Dist(LastGoal, Goal) < T.EnemyCapsuleRadius * .5f) return true;
 	LastGoal = Goal;
-	AI->MoveToLocation(Goal, 5.f, false, true, true, true);
+	return AI->MoveToLocation(Goal, 5.f, false, true, true, true) != EPathFollowingRequestResult::Failed;
 }

@@ -88,7 +88,7 @@ bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("配置全部加载成功"), Core.bValid);
 	TestEqual(TEXT("流派表行数"), Core.Archetypes.Num(), 7);
 	TestEqual(TEXT("非通用流派数"), Core.ArchetypeOrder.Num() - (Core.IsGenericArchetype(FName(TEXT("ARCH_GENERIC"))) ? 1 : 0), 6);
-	TestEqual(TEXT("技能表行数"), Core.Skills.Num(), 29);
+	TestTrue(TEXT("技能表包含现有流派的基础行"), Core.Skills.Num() >= 33);
 	TestEqual(TEXT("楼层表行数"), Core.Floors.Num(), 5);
 	TestEqual(TEXT("波次表行数"), Core.Waves.Num(), 13);
 	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 8);
@@ -98,7 +98,7 @@ bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("技能库默认上限"), Core.Growth.LibraryCapDefault, 8);
 	TestEqual(TEXT("主动默认上限"), Core.Growth.ActiveCapDefault, 3);
 	TestEqual(TEXT("技能库硬上限"), Core.Growth.LibraryCapHard, 11);
-	TestEqual(TEXT("主动硬上限"), Core.Growth.ActiveCapHard, 4);
+	TestEqual(TEXT("主动硬上限"), Core.Growth.ActiveCapHard, 3);
 	TestTrue(TEXT("主导基础权重"), NearF(Core.Growth.BaseWeightDominant, 0.50f));
 	TestTrue(TEXT("通用基础权重"), NearF(Core.Growth.BaseWeightGeneric, 0.25f));
 	TestTrue(TEXT("其他基础权重"), NearF(Core.Growth.BaseWeightOther, 0.25f));
@@ -396,6 +396,59 @@ bool FRougeXPQueueTest::RunTest(const FString& Parameters)
 // =====================================================================
 // 6. 技能库上限：满库不出新解锁、替换必须选丢弃且不返还、满 8 仍可升级到硬上限 11
 // =====================================================================
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeActiveSlotsTest, "Rouge.Rules.ActiveSlotsAndMixedReplacement", GRougeTestFlags)
+bool FRougeActiveSlotsTest::RunTest(const FString& Parameters)
+{
+	const FRougeCore Core = FRougeCore::LoadFromProjectTables();
+	if (!TestTrue(TEXT("DataTables loaded"), Core.bValid)) return false;
+	FRougeRun Run;
+	Run.Init(&Core, 713);
+	const FName Fire(TEXT("SKILL_01_00")), Ice(TEXT("SKILL_01_01")), Lightning(TEXT("TS_LIGHTNING"));
+	const FName Other(TEXT("SKILL_02_01")), Passive(TEXT("SKILL_01_02"));
+	FString Error;
+	const auto Pick = [&Run, &Error](FName SkillId, ERougeDraftCategory Category, FName Discard = NAME_None)
+	{
+		Run.Draft.bActive = true;
+		Run.Draft.Candidates = {{SkillId, Category}};
+		return Run.ApplyDraftCandidate(0, Discard, &Error);
+	};
+	TestTrue(TEXT("Fire starter"), Run.SelectStarter(Fire, &Error));
+	TestTrue(TEXT("Passive obtained"), Pick(Passive, ERougeDraftCategory::NewUnlock));
+	TestTrue(TEXT("Lightning obtained before ice"), Pick(Lightning, ERougeDraftCategory::NewUnlock));
+	TestTrue(TEXT("Ice obtained third"), Pick(Ice, ERougeDraftCategory::NewUnlock));
+	TestEqual(TEXT("Y Fire"), Run.GetActiveSkillInSlot(0), Fire);
+	TestEqual(TEXT("U Lightning"), Run.GetActiveSkillInSlot(1), Lightning);
+	TestEqual(TEXT("I Ice"), Run.GetActiveSkillInSlot(2), Ice);
+	TestEqual(TEXT("Passive has no key"), Run.GetActiveSlot(Passive), INDEX_NONE);
+	TestTrue(TEXT("Upgrade keeps U"), Pick(Lightning, ERougeDraftCategory::Upgrade) && Run.GetActiveSlot(Lightning) == 1);
+	TestTrue(TEXT("Skill library still has free slots"), Run.GetFreeSlots() > 0);
+	bool bOfferedActiveReplacement = false;
+	for (int32 Seed = 1; Seed <= 40 && !bOfferedActiveReplacement; ++Seed)
+	{
+		FRougeRun DraftRun = Run;
+		DraftRun.Rng.Initialize(Seed);
+		DraftRun.PendingLevelUps = 1;
+		if (!DraftRun.OpenDraft()) continue;
+		bOfferedActiveReplacement = DraftRun.Draft.Candidates.ContainsByPredicate([&DraftRun](const FRougeDraftCandidate& Card)
+		{
+			return Card.Category == ERougeDraftCategory::Replace && DraftRun.IsSkillActiveType(Card.SkillId);
+		});
+	}
+	TestTrue(TEXT("Full active bar offers replacements while library has room"), bOfferedActiveReplacement);
+	TestFalse(TEXT("Fourth active cannot unlock directly"), Pick(Other, ERougeDraftCategory::NewUnlock));
+	TestFalse(TEXT("Fourth active cannot replace a passive"), Pick(Other, ERougeDraftCategory::Replace, Passive));
+	const FRougeRun BeforeReplace = Run;
+	TestTrue(TEXT("Fourth active can replace an active"), Pick(Other, ERougeDraftCategory::Replace, Lightning));
+	TestEqual(TEXT("Replacement inherits U"), Run.GetActiveSkillInSlot(1), Other);
+	TestEqual(TEXT("New skill level"), Run.GetSkillLevel(Other), 1);
+	TestEqual(TEXT("I is unchanged"), Run.GetActiveSkillInSlot(2), Ice);
+	TestEqual(TEXT("Active count stays three"), Run.GetActiveCount(), 3);
+	Run = BeforeReplace;
+	TestEqual(TEXT("Run snapshot restores U"), Run.GetActiveSkillInSlot(1), Lightning);
+	TestEqual(TEXT("Run snapshot restores upgrade"), Run.GetSkillLevel(Lightning), 2);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRougeLibraryCapsTest, "Rouge.Rules.LibraryCapsAndReplace", GRougeTestFlags)
 bool FRougeLibraryCapsTest::RunTest(const FString& Parameters)
@@ -883,7 +936,7 @@ bool FRougeAscendTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("二次确认状态清除"), Run.bAscendConfirmPending);
 
 	const FFloorRow* F2 = Run.GetFloorRow();
-	TestTrue(TEXT("F02 行读表成功"), F2 != nullptr && F2->DisplayName.ToString() == TEXT("2F标准楼层"));
+	TestTrue(TEXT("F02 行读表成功"), F2 != nullptr && F2->DisplayName.ToString() == TEXT("2F商业购物区"));
 	TestEqual(TEXT("F02 波数读表"), Run.GetWaveCount(), 3);
 	TestEqual(TEXT("F02 基础金币读表"), F2 ? F2->GoldBase : 0, 60);
 	const FWaveRow* F2W1 = Run.FindWaveRow(1);

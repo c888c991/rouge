@@ -1,2 +1,2 @@
 RowName,LibraryCapDefault,ActiveCapDefault,LibraryCapHard,ActiveCapHard,BaseWeightDominant,BaseWeightGeneric,BaseWeightOther,DominantWeightCap,PityInterval,FreeRefreshCount,RefreshDominantBonus
-Default,8,3,11,4,0.50,0.25,0.25,0.70,3,1,0.15
+Default,8,3,11,3,0.50,0.25,0.25,0.70,3,1,0.15

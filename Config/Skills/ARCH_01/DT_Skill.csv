@@ -1,4 +1,8 @@
 RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
-SKILL_01_00,流派01-启动技能,ARCH_01,Active,4,True,False,False,False,None,开局六选一候选；1级低强度，无风险线,,,,False
-SKILL_01_01,流派01-主动技能A,ARCH_01,Active,4,False,True,False,False,None,,,,,True
-SKILL_01_02,流派01-被动技能B,ARCH_01,Passive,4,False,True,False,False,Pistol,可改造初始手枪,,,,False
+SKILL_01_00,火弹,ARCH_01,Active,3,True,False,False,False,None,直击24；周围2米12伤害；冷却8秒。2级范围2.6米；3级直击32。,,,,False
+SKILL_01_01,冰锥,ARCH_01,Active,3,False,True,False,False,None,直线穿透2名敌人；各18伤害；减速25%持续2秒；冷却9秒。2级穿透3名；3级减速40%。,,,,True
+TS_LIGHTNING,跃雷,ARCH_01,Active,3,False,True,False,False,None,首击20；跳1次造成14伤害；跳距3米；冷却10秒。2级跳2次；3级优先带异元素印记者。,,,,True
+TS_SCOPE,法域扩张,ARCH_01,Passive,3,False,True,False,False,None,印记延长2秒。2级扩大法术判定。3级电爆半径额外加0.5米。,,,,True
+TS_RESONANCE,元素共鸣,ARCH_01,Passive,3,False,True,False,False,None,法术打已标记敌人时直伤加10%。2级提高融爆和电爆伤害。3级霜雷减速加10个百分点。,,,,True
+TS_CASTER,急促咏唱,ARCH_01,Passive,3,False,True,False,False,None,主动冷却缩短8%。2级缩短15%。3级反应使移速提高12%持续2秒。,,,,True
+SKILL_01_02,蓄印弹匣,ARCH_01,Passive,3,False,True,False,False,Pistol,换弹完成后首发直击续印2秒。2级续印4秒。3级该印记下次受法术直击额外8伤害。,,,,False

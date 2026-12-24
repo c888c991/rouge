@@ -428,7 +428,7 @@ bool FRougeRun::SelectStarter(FName SkillId, FString* OutError)
 	}
 	StarterSkill = SkillId;
 	StarterArchetype = Row->ArchetypeId;
-	Library.Add({SkillId, 1});
+	AddOwnedSkill(SkillId);
 	return true;
 }
 
@@ -488,6 +488,56 @@ int32 FRougeRun::GetGenericCount() const
 int32 FRougeRun::GetFreeSlots() const
 {
 	return FMath::Max(0, LibraryCap - GetSlotsUsed());
+}
+
+FName FRougeRun::GetActiveSkillInSlot(int32 Slot) const
+{
+	if (Slot < 0 || Slot >= ActiveInputCount) return NAME_None;
+	FName Slots[ActiveInputCount] = {};
+	for (const FRougeOwnedSkill& Owned : Library)
+	{
+		if (IsSkillActiveType(Owned.SkillId) && Owned.ActiveSlot >= 0 && Owned.ActiveSlot < ActiveInputCount)
+			Slots[Owned.ActiveSlot] = Owned.SkillId;
+	}
+	for (const FRougeOwnedSkill& Owned : Library)
+	{
+		if (Owned.ActiveSlot != INDEX_NONE || !IsSkillActiveType(Owned.SkillId)) continue;
+		for (FName& Free : Slots)
+		{
+			if (!Free.IsNone()) continue;
+			Free = Owned.SkillId;
+			break;
+		}
+	}
+	return Slots[Slot];
+}
+
+int32 FRougeRun::GetActiveSlot(FName SkillId) const
+{
+	if (SkillId.IsNone()) return INDEX_NONE;
+	for (int32 Slot = 0; Slot < ActiveInputCount; ++Slot)
+		if (GetActiveSkillInSlot(Slot) == SkillId) return Slot;
+	return INDEX_NONE;
+}
+
+int32 FRougeRun::GetFirstFreeActiveSlot() const
+{
+	for (int32 Slot = 0; Slot < ActiveInputCount; ++Slot)
+		if (GetActiveSkillInSlot(Slot).IsNone()) return Slot;
+	return INDEX_NONE;
+}
+
+const TCHAR* FRougeRun::GetActiveKeyName(int32 Slot)
+{
+	static const TCHAR* Keys[] = { TEXT("X"), TEXT("C"), TEXT("V") };
+	return Slot >= 0 && Slot < ActiveInputCount ? Keys[Slot] : TEXT("");
+}
+
+void FRougeRun::AddOwnedSkill(FName SkillId, int32 PreferredSlot)
+{
+	const int32 Slot = !IsSkillActiveType(SkillId) ? INDEX_NONE :
+		(PreferredSlot == INDEX_NONE ? GetFirstFreeActiveSlot() : PreferredSlot);
+	Library.Add({SkillId, 1, Slot});
 }
 
 const FRougeOwnedSkill* FRougeRun::FindOwned(FName SkillId) const
@@ -934,9 +984,9 @@ TArray<FName> FRougeRun::CollectPool(ERougeDraftCategory Category, int32 Bucket,
 		}
 		else // Replace
 		{
-			if (FreeSlots > 0)
+			if (FreeSlots > 0 && (Row->SkillType != ESkillType::Active || GetActiveCount() < ActiveCap))
 			{
-				continue; // 仅已满（无空格）时出现替换
+				continue;
 			}
 			if (!Row->InNormalPool || IsSkillOwned(Id) || !HasValidDiscardOption(Id))
 			{
@@ -1006,7 +1056,9 @@ void FRougeRun::GenerateDraftCandidates()
 	const FName Dominant = GetDominantArchetype();
 
 	// 状态权重：新解锁 / 升级 / 替换（下标同 ERougeDraftCategory）
-	const float CatWeights[3] = { StateRow->NewUnlockWeight, StateRow->UpgradeWeight, StateRow->ReplaceWeight };
+	const float ActiveReplaceShare = Free > 0 && GetActiveCount() >= ActiveCap ? StateRow->NewUnlockWeight * 0.25f : 0.f;
+	const float CatWeights[3] = { StateRow->NewUnlockWeight - ActiveReplaceShare, StateRow->UpgradeWeight,
+		StateRow->ReplaceWeight + ActiveReplaceShare };
 
 	TArray<FName> Chosen;
 
@@ -1354,7 +1406,7 @@ bool FRougeRun::ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId, 
 		{
 			return Fail(TEXT("新技能会超出技能库占格上限或主动上限"));
 		}
-		Library.Add({Cand.SkillId, 1});
+		AddOwnedSkill(Cand.SkillId);
 		break;
 	}
 	case ERougeDraftCategory::Upgrade:
@@ -1373,9 +1425,9 @@ bool FRougeRun::ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId, 
 	}
 	case ERougeDraftCategory::Replace:
 	{
-		if (GetFreeSlots() > 0)
+		if (GetFreeSlots() > 0 && (Row->SkillType != ESkillType::Active || GetActiveCount() < ActiveCap))
 		{
-			return Fail(TEXT("未满库时不能使用替换"));
+			return Fail(TEXT("技能库和对应主动栏都未满，不能替换"));
 		}
 		if (DiscardSkillId.IsNone())
 		{
@@ -1386,8 +1438,9 @@ bool FRougeRun::ApplyDraftCandidate(int32 CandidateIndex, FName DiscardSkillId, 
 			return Fail(TEXT("替换不合法：会突破上限或目标不存在"));
 		}
 		// 旧技能完全移除（不返还等级/占格），新技能 1 级进库
+		const int32 OldSlot = GetActiveSlot(DiscardSkillId);
 		Library.RemoveAll([DiscardSkillId](const FRougeOwnedSkill& O) { return O.SkillId == DiscardSkillId; });
-		Library.Add({Cand.SkillId, 1});
+		AddOwnedSkill(Cand.SkillId, OldSlot);
 		break;
 	}
 	default:
@@ -1501,7 +1554,9 @@ void FRougeRun::NotifySkillAcquired(FName SkillId)
 	}
 	if (IsRiskLineActive())
 	{
-		RiskValue = ActiveRiskLineId == FName(TEXT("RISK_03")) ? 0.f : FMath::Max(0.f, Core->Tuning.RiskGainOnAcquire);
+		// 回炉过热（RISK_03）与雷殛（RISK_02）都从 0 起步；其余风险线沿用通用初始值。
+		const bool bZeroStart = ActiveRiskLineId == FName(TEXT("RISK_03")) || ActiveRiskLineId == FName(TEXT("RISK_02"));
+		RiskValue = bZeroStart ? 0.f : FMath::Max(0.f, Core->Tuning.RiskGainOnAcquire);
 	}
 }
 
@@ -1521,7 +1576,17 @@ void FRougeRun::MitigateRisk()
 	{
 		return;
 	}
-	RiskValue = FMath::Max(0.f, RiskValue - (ActiveRiskLineId == FName(TEXT("RISK_03")) ? Core->Tuning.FoundryShopCooling : Core->Tuning.RiskMitigationAmount));
+	// 商店缓解品幅度按风险线取各自调参：回炉过热用 FoundryShopCooling，雷殛用过载泄放 ThunderShopVent。
+	float Amount = Core->Tuning.RiskMitigationAmount;
+	if (ActiveRiskLineId == FName(TEXT("RISK_03")))
+	{
+		Amount = Core->Tuning.FoundryShopCooling;
+	}
+	else if (ActiveRiskLineId == FName(TEXT("RISK_02")))
+	{
+		Amount = Core->Tuning.ThunderShopVent;
+	}
+	RiskValue = FMath::Max(0.f, RiskValue - Amount);
 }
 
 bool FRougeRun::IsRiskWarning() const
@@ -1714,6 +1779,14 @@ int32 FRougeRun::GetKnifeDamage() const
 	{
 		Mult += A.StatPct;
 	}
+	// M5.5 ARCH_04 剑豪体魄：按等级提高小刀伤害
+	switch (GetSkillLevel(FName(TEXT("WS_BODY"))))
+	{
+	case 1: Mult += Core->Tuning.WindBodyKnifePct1; break;
+	case 2: Mult += Core->Tuning.WindBodyKnifePct2; break;
+	case 3: Mult += Core->Tuning.WindBodyKnifePct3; break;
+	default: break;
+	}
 	return FMath::Max(1, FMath::RoundToInt(Core->Tuning.KnifeDamage * Mult));
 }
 
@@ -1728,7 +1801,20 @@ int32 FRougeRun::GetPassiveCapHard() const
 
 int32 FRougeRun::GetPlayerMaxHP() const
 {
-	return Core ? FMath::Max(1, FMath::RoundToInt(Core->Tuning.PlayerMaxHP)) : 100;
+	if (!Core)
+	{
+		return 100;
+	}
+	// M5.5 ARCH_04 剑豪体魄：按等级提高生命上限
+	float Mult = 1.f;
+	switch (GetSkillLevel(FName(TEXT("WS_BODY"))))
+	{
+	case 1: Mult += Core->Tuning.WindBodyMaxHpPct1; break;
+	case 2: Mult += Core->Tuning.WindBodyMaxHpPct2; break;
+	case 3: Mult += Core->Tuning.WindBodyMaxHpPct3; break;
+	default: break;
+	}
+	return FMath::Max(1, FMath::RoundToInt(Core->Tuning.PlayerMaxHP * Mult));
 }
 
 void FRougeRun::TakePlayerDamage(int32 Amount)

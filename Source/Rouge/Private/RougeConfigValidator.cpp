@@ -2,6 +2,7 @@
 
 #include "RougeTypes.h"
 #include "Engine/DataTable.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -538,6 +539,87 @@ bool URougeConfigValidator::ValidateGreyboxTuning(const UDataTable* TuningTable,
 	if (!IsNearlyOne(ChanceSum))
 	{
 		AddError(OutErrors, FString::Printf(TEXT("普通/稀有/史诗词条概率合计必须为 1，当前 %.3f"), ChanceSum));
+	}
+
+	// M5.5 ARCH_04/ARCH_02：Wind* 与 Thunder* 调参列必须为正（浮点）/ >= 1（整数）
+	for (TFieldIterator<FFloatProperty> It(FGreyboxTuningRow::StaticStruct()); It; ++It)
+	{
+		const FString Name = It->GetName();
+		if (Name.StartsWith(TEXT("Wind")) || Name.StartsWith(TEXT("Thunder")))
+		{
+			CheckPositive(It->GetPropertyValue_InContainer(Row), *Name);
+		}
+	}
+	for (TFieldIterator<FIntProperty> It(FGreyboxTuningRow::StaticStruct()); It; ++It)
+	{
+		const FString Name = It->GetName();
+		if (Name.StartsWith(TEXT("Wind")) || Name.StartsWith(TEXT("Thunder")))
+		{
+			CheckPositiveInt(It->GetPropertyValue_InContainer(Row), *Name);
+		}
+	}
+
+	// M5.5 ARCH_05 机械大师调参列：与离线校验 positive_float 列表一致，全部须大于 0
+	const float MachinistPositive[] = {
+		Row->MachinistDeployRange, Row->MachinistTurretCooldown, Row->MachinistTurretInterval, Row->MachinistTurretDamage,
+		Row->MachinistTurretRange, Row->MachinistTurretRangeLv2,
+		Row->MachinistBeaconDuration, Row->MachinistBeaconDurationLv2, Row->MachinistBeaconBonus, Row->MachinistBeaconTransferRadius,
+		Row->MachinistSupportCooldown, Row->MachinistSupportInterval, Row->MachinistSupportRange,
+		Row->MachinistSupportRadius, Row->MachinistSupportRadiusLv2, Row->MachinistSupportDamage, Row->MachinistSupportDamageLv2,
+		Row->MachinistSupportSplashRatio, Row->MachinistSupportLv3Bonus, Row->MachinistSupportLv3RadiusBonus, Row->MachinistSupportLv3Stun,
+		Row->MachinistTracerCooldown, Row->MachinistTracerDamageRatio, Row->MachinistTracerDamageRatioLv2,
+		Row->MachinistScrapRadius, Row->MachinistScrapRadiusLv2, Row->MachinistScrapDamage, Row->MachinistScrapDamageLv2, Row->MachinistScrapBeaconDuration,
+		Row->MachinistTurretMaxHits, Row->MachinistSupportMaxHits, static_cast<float>(Row->MachinistTurretMaxAttackers),
+		Row->MachinistCoreRateBonusLv1, Row->MachinistCoreRateBonusLv2, Row->MachinistCoreRateBonusLv3,
+		Row->MachinistCoreDamageBonusLv1, Row->MachinistCoreDamageBonusLv2, Row->MachinistCoreDamageBonusLv3,
+		Row->MachinistCoreDurationLv1, Row->MachinistCoreDurationLv2, Row->MachinistCoreDurationLv3,
+		Row->MachinistCoreCooldownLv1, Row->MachinistCoreCooldownLv2, Row->MachinistCoreCooldownLv3,
+		Row->MachinistCritChanceLv1, Row->MachinistCritChanceLv2, Row->MachinistCritChanceLv3, Row->MachinistCritMultiplier,
+		Row->MachinistOverfillShotsLv1, Row->MachinistOverfillShotsLv2, Row->MachinistOverfillShotsLv3,
+		Row->MachinistOverfillDamageBonusLv1, Row->MachinistOverfillDamageBonusLv2, Row->MachinistOverfillDamageBonusLv3,
+		Row->MachinistOverfillRadiusBonusLv1, Row->MachinistOverfillRadiusBonusLv2, Row->MachinistOverfillRadiusBonusLv3,
+		Row->MachinistOverfillStunLv1, Row->MachinistOverfillStunLv2, Row->MachinistOverfillStunLv3,
+	};
+	for (const float Value : MachinistPositive)
+	{
+		if (Value <= 0.f)
+		{
+			AddError(OutErrors, TEXT("灰盒调参表 Machinist* 调参列必须大于 0"));
+			break;
+		}
+	}
+
+	// M5.5 ARCH_06 武器大师调参列：与离线校验 positive_float 列表一致，全部须大于 0
+	const float WeaponMasterPositive[] = {
+		Row->WMAkDamageRatio, Row->WMAkFireInterval, Row->WMAkFireIntervalLv3,
+		static_cast<float>(Row->WMAkAmmoCap), static_cast<float>(Row->WMAkAmmoCapLv2),
+		Row->WMAkRegenInterval, Row->WMAkSpread, Row->WMAkRange,
+		Row->WMAa12DamageRatio, static_cast<float>(Row->WMAa12Pellets), static_cast<float>(Row->WMAa12PelletsLv2),
+		static_cast<float>(Row->WMAa12PelletsLv3), Row->WMAa12FireInterval, static_cast<float>(Row->WMAa12AmmoCap),
+		Row->WMAa12RegenInterval, Row->WMAa12Spread, Row->WMAa12Range,
+		Row->WMAwpDamageRatio, Row->WMAwpFireInterval, static_cast<float>(Row->WMAwpAmmoCap), static_cast<float>(Row->WMAwpAmmoCapLv3),
+		Row->WMAwpRegenInterval, Row->WMAwpRegenIntervalLv3, Row->WMAwpSpread, Row->WMAwpRange,
+		Row->WMAwpPierceFalloff, Row->WMAwpPierceFalloffLv2, static_cast<float>(Row->WMAwpMaxTargets),
+		Row->WMTwinChanceLv1, Row->WMTwinChanceLv2, Row->WMTwinChanceLv3,
+		Row->WMRapidBonusLv1, Row->WMRapidBonusLv2, Row->WMRapidBonusLv3,
+		Row->WMSplashRadiusLv1, Row->WMSplashRadiusLv2, Row->WMSplashRadiusLv3,
+		Row->WMSplashRatioLv1, Row->WMSplashRatioLv2, Row->WMSplashRatioLv3,
+		Row->WMCritChanceLv1, Row->WMCritChanceLv2, Row->WMCritChanceLv3, Row->WMCritMultiplier,
+		static_cast<float>(Row->WMRefundAmountLv1), static_cast<float>(Row->WMRefundAmountLv2), static_cast<float>(Row->WMRefundAmountLv3),
+		Row->WMRefundRegenBonusLv2, Row->WMMinFireInterval,
+		Row->WMReloadTime, Row->WMReloadBonusLv2, Row->WMReloadBonusLv3,
+	};
+	for (const float Value : WeaponMasterPositive)
+	{
+		if (Value <= 0.f)
+		{
+			AddError(OutErrors, TEXT("灰盒调参表 WM* 调参列必须大于 0"));
+			break;
+		}
+	}
+	if (Row->WMAkSpread >= 90.f || Row->WMAa12Spread >= 90.f || Row->WMAwpSpread >= 90.f || Row->WMAwpSpread <= 0.f)
+	{
+		AddError(OutErrors, TEXT("武器大师枪械散布须在 0 到 90 度之间"));
 	}
 	return OutErrors.Num() == 0;
 }

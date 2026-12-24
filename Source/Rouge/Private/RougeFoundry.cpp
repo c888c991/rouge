@@ -23,6 +23,7 @@ namespace
 
 void ARougeGameMode::ResetFoundryEncounter()
 {
+	ClearTriEncounter();
 	HeatTargets.Reset();
 	HeatMarkerTimer = FoundryQuietTime = FoundryReloadCooldown = FoundrySuppression = 0.f;
 	FoundryChainCooldown = FoundryExternalCooldown = 0.f;
@@ -234,7 +235,8 @@ void ARougeGameMode::TickFoundry(float DeltaSeconds)
 	FoundryChainCooldown = FMath::Max(0.f, FoundryChainCooldown - DeltaSeconds);
 	if (ACharacter* Player = UGameplayStatics::GetPlayerCharacter(this, 0))
 	{
-		Player->GetCharacterMovement()->MaxWalkSpeed = Core.Tuning.PlayerWalkSpeed * (FoundryChainCooldown > Core.Tuning.FoundryChainCooldown - Core.Tuning.FoundryChainSpeedDuration ? Core.Tuning.FoundryChainSpeedMultiplier : 1.f);
+		(void)Player;
+		UpdatePlayerMaxWalkSpeed();
 	}
 	HeatMarkerTimer -= DeltaSeconds;
 	for (auto It = HeatTargets.CreateIterator(); It; ++It)
@@ -260,25 +262,10 @@ void ARougeGameMode::TickFoundry(float DeltaSeconds)
 	}
 }
 
-FString ARougeGameMode::GetFoundryStatus() const
+int32 ARougeGameMode::GetFoundrySkillIndex(FName SkillId) const
 {
-	FString Status;
-	const auto Add = [&Status, this](FName Id, const TCHAR* Name, int32 Slot)
-	{
-		if (Run.GetSkillLevel(Id) <= 0) return;
-		if (!Status.IsEmpty()) Status += TEXT("  ｜  ");
-		Status += FString::Printf(TEXT("%s %s"), Name, FoundryCooldowns[Slot] > 0.f
-			? *FString::Printf(TEXT("%.0f秒"), FMath::CeilToFloat(FoundryCooldowns[Slot])) : TEXT("就绪"));
-	};
-	Add(Starter, TEXT("Q 借火"), 0);
-	Add(Pulse, TEXT("F 引爆"), 1);
-	if (const int32 Level = Run.GetSkillLevel(CoolValve); Level > 0)
-	{
-		Status += FString::Printf(TEXT("  ｜  G 冷却 %d 次"), FMath::Max(0, (Level >= 2 ? 2 : 1) - FoundryCoolingChargesUsed));
-	}
-	if (Run.ActiveRiskLineId == FName(TEXT("RISK_03")))
-	{
-		Status += FString::Printf(TEXT("  ｜  过热 %.0f/100%s"), Run.RiskValue, Run.IsRiskWarning() ? TEXT(" 警戒") : TEXT(""));
-	}
-	return Status;
+	if (SkillId == Starter) return 0;
+	if (SkillId == Pulse) return 1;
+	if (SkillId == CoolValve) return 2;
+	return INDEX_NONE;
 }

@@ -127,7 +127,10 @@ private:
 	void BuildShopModal();
 	void BuildAffixRerollModal();
 	void BuildDeathModal();
+	void BuildVictoryModal();
 	void RefreshLibraryPanel();
+	/** 每帧把场上炮台头顶投影到屏幕，更新血条位置、填充比例与颜色（池：2 哨戒 + 1 火力支援 + 1 余量） */
+	void UpdateTurretHealthBars();
 
 	static FString GetCategoryName(EShopCategory Category);
 
@@ -153,6 +156,11 @@ private:
 	UPROPERTY() TObjectPtr<UScrollBox> LibraryScroll;
 	UPROPERTY() TObjectPtr<UOverlay> ModalRoot;
 	UPROPERTY() TObjectPtr<UVerticalBox> ModalContent;
+
+	// ---- 炮台血条池（深色底 + 彩色填充，位置/宽度每帧按炮台血量更新）----
+	UPROPERTY() TArray<TObjectPtr<UBorder>> TurretBarBacks;
+	UPROPERTY() TArray<TObjectPtr<USizeBox>> TurretBarFillSizes;
+	UPROPERTY() TArray<TObjectPtr<UBorder>> TurretBarFills;
 
 	/** 技能库列表是否展开（Tab 切换；弹窗打开时暂时隐藏） */
 	bool bLibraryVisible = false;

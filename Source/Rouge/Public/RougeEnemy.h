@@ -15,11 +15,15 @@ public:
 	ARougeEnemy();
 	virtual void Tick(float DeltaSeconds) override;
 	void InitEnemy(ARougeGameMode* Mode, bool bElite);
-	void ApplyHit(int32 Damage, FVector Direction);
-	void PauseFromHeat(float Seconds) { Stun = FMath::Max(Stun, Seconds); Windup = 0.f; StopChasing(); }
+	void InitBoss(ARougeGameMode* Mode);
+	bool IsBoss() const { return bBoss; }
+	void ApplyHit(int32 Damage, FVector Direction, float KnockbackOverride = -1.f);
+	void PauseFromHeat(float Seconds) { Stun = FMath::Max(Stun, Seconds); Windup = 0.f; StopChasing(); FocusTarget = nullptr; }
 	bool IsElite() const { return bHeavy; }
 	int32 GetHP() const { return HP; }
 	int32 GetMaxHP() const { return MaxHP; }
+	/** 当前锁定的追击/攻击目标（玩家或炮台），用于炮台仇恨上限统计 */
+	AActor* GetFocusTarget() const { return FocusTarget.Get(); }
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
@@ -34,9 +38,12 @@ private:
 	float Cooldown = 0;
 	float Stun = 0;
 	bool bHeavy = false;
+	bool bBoss = false;
 	float RepathRemaining = 0;
 	FVector LastGoal = FVector::ZeroVector;
 	FVector LastFeet = FVector::ZeroVector;
+	/** 当前追击/攻击目标（玩家或炮台）；前摇期间锁定不切换 */
+	TWeakObjectPtr<AActor> FocusTarget;
 	void StopChasing();
-	void Chase(const APawn& Player, float DeltaSeconds);
+	bool Chase(const FVector& TargetFeet, float DeltaSeconds);
 };

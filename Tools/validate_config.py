@@ -74,9 +74,91 @@ EXPECTED_COLUMNS = {
         "ChipLifetime", "MarkLifetime", "MaxChips", "MaxMarks",
         "CombatVolume", "JumpGravityScale", "JumpAirControl", "LandingDip",
         "LandingDuration", "GroundGrip", "EnemyRepathTime",
-        "FoundryMarkDuration", "FoundryMarkDurationUpgraded", "FoundryStarterCooldown", "FoundryPulseCooldown", "FoundryCoolCooldown", "FoundryBurstRadius", "FoundryBurstDamage", "FoundryStarterBonus", "FoundryHeatPerBurst", "FoundryManualCooling", "FoundryReloadCooling", "FoundryReloadCooldown", "FoundryQuietDelay", "FoundryQuietCoolingRate", "FoundryShopCooling", "FoundryChainRadius", "FoundryChainRadiusUpgraded", "FoundryFurnaceBonusDamage", "FoundryExternalBonusDamage", "FoundryFuseSuppression", "FoundryFuseSuppressionUpgraded", "FoundryPulseStun", "FoundryChainSpeedMultiplier", "FoundryChainCooldown", "FoundryChainSpeedDuration",
+        "FoundryMarkDuration", "FoundryMarkDurationUpgraded", "FoundryStarterCooldown", "FoundryPulseCooldown", "FoundryCoolCooldown", "FoundryBurstRadius", "FoundryBurstDamage", "FoundryStarterBonus", "FoundryHeatPerBurst", "FoundryManualCooling", "FoundryReloadCooling", "FoundryReloadCooldown", "FoundryQuietDelay", "FoundryQuietCoolingRate", "FoundryShopCooling", "FoundryChainRadius", "FoundryChainRadiusUpgraded", "FoundryFurnaceBonusDamage", "FoundryExternalBonusDamage", "FoundryFuseSuppression", "FoundryFuseSuppressionUpgraded", "FoundryPulseStun",         "FoundryChainSpeedMultiplier", "FoundryChainCooldown", "FoundryChainSpeedDuration",
+        # M5.5 ARCH_05 机械大师调参
+        "MachinistDeployRange", "MachinistTurretCooldown", "MachinistTurretInterval", "MachinistTurretDamage",
+        "MachinistTurretRange", "MachinistTurretRangeLv2",
+        "MachinistBeaconDuration", "MachinistBeaconDurationLv2", "MachinistBeaconBonus", "MachinistBeaconTransferRadius",
+        "MachinistSupportCooldown", "MachinistSupportInterval", "MachinistSupportRange",
+        "MachinistSupportRadius", "MachinistSupportRadiusLv2", "MachinistSupportDamage", "MachinistSupportDamageLv2",
+        "MachinistSupportSplashRatio", "MachinistSupportLv3Bonus", "MachinistSupportLv3RadiusBonus", "MachinistSupportLv3Stun",
+        "MachinistTracerCooldown", "MachinistTracerDamageRatio", "MachinistTracerDamageRatioLv2",
+        "MachinistScrapRadius", "MachinistScrapRadiusLv2", "MachinistScrapDamage", "MachinistScrapDamageLv2", "MachinistScrapBeaconDuration",
+        "MachinistCoreRateBonusLv1", "MachinistCoreRateBonusLv2", "MachinistCoreRateBonusLv3",
+        "MachinistCoreDamageBonusLv1", "MachinistCoreDamageBonusLv2", "MachinistCoreDamageBonusLv3",
+        "MachinistCoreDurationLv1", "MachinistCoreDurationLv2", "MachinistCoreDurationLv3",
+        "MachinistCoreCooldownLv1", "MachinistCoreCooldownLv2", "MachinistCoreCooldownLv3",
+        "MachinistCritChanceLv1", "MachinistCritChanceLv2", "MachinistCritChanceLv3", "MachinistCritMultiplier",
+        "MachinistOverfillShotsLv1", "MachinistOverfillShotsLv2", "MachinistOverfillShotsLv3",
+        "MachinistOverfillDamageBonusLv1", "MachinistOverfillDamageBonusLv2", "MachinistOverfillDamageBonusLv3",
+        "MachinistOverfillRadiusBonusLv1", "MachinistOverfillRadiusBonusLv2", "MachinistOverfillRadiusBonusLv3",
+        "MachinistOverfillStunLv1", "MachinistOverfillStunLv2", "MachinistOverfillStunLv3",
+        "MachinistTurretMaxHits", "MachinistSupportMaxHits", "MachinistTurretMaxAttackers",
+        # M5.5 ARCH_06 武器大师调参
+        "WMAkDamageRatio", "WMAkFireInterval", "WMAkFireIntervalLv3", "WMAkAmmoCap", "WMAkAmmoCapLv2", "WMAkRegenInterval",
+        "WMAkSpread", "WMAkRange", "WMAa12DamageRatio", "WMAa12Pellets", "WMAa12PelletsLv2", "WMAa12PelletsLv3",
+        "WMAa12FireInterval", "WMAa12AmmoCap", "WMAa12RegenInterval", "WMAa12Spread", "WMAa12Range", "WMAwpDamageRatio",
+        "WMAwpFireInterval", "WMAwpAmmoCap", "WMAwpAmmoCapLv3", "WMAwpRegenInterval", "WMAwpRegenIntervalLv3", "WMAwpSpread",
+        "WMAwpRange", "WMAwpPierceFalloff", "WMAwpPierceFalloffLv2", "WMAwpMaxTargets", "WMTwinChanceLv1", "WMTwinChanceLv2",
+        "WMTwinChanceLv3", "WMRapidBonusLv1", "WMRapidBonusLv2", "WMRapidBonusLv3", "WMSplashRadiusLv1", "WMSplashRadiusLv2",
+        "WMSplashRadiusLv3", "WMSplashRatioLv1", "WMSplashRatioLv2", "WMSplashRatioLv3", "WMCritChanceLv1", "WMCritChanceLv2",
+        "WMCritChanceLv3", "WMCritMultiplier", "WMRefundAmountLv1", "WMRefundAmountLv2", "WMRefundAmountLv3", "WMRefundRegenBonusLv2",
+        "WMMinFireInterval", "WMReloadTime", "WMReloadBonusLv2", "WMReloadBonusLv3",
     ],
 }
+
+# M5.5 ARCH_04 疾风剑豪（Wind*）新增调参列
+WIND_FLOAT_COLUMNS = [
+    "WindMax", "WindOnKnifeHit", "WindOnKill", "WindDecayDelay", "WindDecayRate", "WindKnifeDamagePer10Pct",
+    "WindSlashDamagePct", "WindSlashDamagePctUp", "WindSlashLength", "WindSlashLengthUp", "WindSlashWidth", "WindSlashWidthUp",
+    "WindSlashKnockback", "WindSlashCooldown", "WindSlashWindPerHit", "WindSlashWindPerHitUp", "WindSlashWindCap", "WindSlashWindCapUp", "WindSlashKillHeal",
+    "WindStepDistance", "WindStepDistanceUp", "WindStepDamagePct", "WindStepDamagePctUp", "WindStepCooldown", "WindStepWindPerEnemy",
+    "WindStepWindCap", "WindStepHasteWindow", "WindStepRecoveryCut", "WindStepRefund", "WindStepRefundCap", "WindStepDuration",
+    "WindTempestRadius", "WindTempestRadiusUp", "WindTempestDamagePct", "WindTempestDamagePctUp", "WindTempestBonusPer10Pct", "WindTempestCooldown",
+    "WindTempestKnockback", "WindTempestKnockbackUp", "WindTempestSecondPct", "WindTempestSecondDelay", "WindTempestStun", "WindTempestSecondThreshold",
+    "WindGapDuration", "WindGapDurationUp", "WindGapDamagePerStack", "WindGapDamagePerStackUp", "WindGapWindPerStack", "WindGapWindPerStackUp",
+    "WindGapSplashRadius", "WindGapSplashPct", "WindBodyMaxHpPct1", "WindBodyMaxHpPct2", "WindBodyMaxHpPct3", "WindBodyKnifePct1",
+    "WindBodyKnifePct2", "WindBodyKnifePct3", "WindBodyKillHeal1", "WindBodyKillHeal2", "WindBodyKillHeal3", "WindBodyKillHastePct",
+    "WindBodyKillHasteTime", "WindComboDamagePct", "WindComboWind", "WindComboRecoveryCut", "WindComboSplashRadius", "WindComboSplashPct",
+    "WindComboHeal", "WindComboRefund", "WindGuardRadius", "WindGuardPerEnemyPct", "WindGuardCapPct1", "WindGuardCapPct2",
+    "WindGuardWindPerProc", "WindGuardWindProcPerSec", "WindRetaliateRadius", "WindRetaliatePct", "WindRetaliateKnockback", "WindRetaliateCooldown",
+    "WindSpiritThreshold", "WindSpiritHastePct", "WindSpiritRecoveryCut", "WindSpiritDecayDelay", "WindSpiritGainPct", "WindSpiritKnifePct",
+    "WindSpiritAttackSpeedPct", "WindKatanaRange", "WindKatanaHalfAngle",
+]
+WIND_INT_COLUMNS = [
+    "WindComboEvery", "WindGapMaxStacks", "WindReloadDoubleStack",
+]
+EXPECTED_COLUMNS["DT_GreyboxTuning.csv"] += WIND_FLOAT_COLUMNS + WIND_INT_COLUMNS
+
+# M5.5 ARCH_02 惊雷使（Thunder*）新增调参列
+THUNDER_FLOAT_COLUMNS = [
+    "ThunderChargeDuration", "ThunderDetonatePerStackPct", "ThunderChainRange", "ThunderChainDecay",
+    "ThunderStrikeDamagePct", "ThunderStrikeDamagePctUp", "ThunderStrikeDamagePctMax", "ThunderStrikeRange",
+    "ThunderStrikeCooldown", "ThunderStrikeSplashRadius", "ThunderStrikeSplashPct",
+    "ThunderStrikeFullSplashRadius", "ThunderStrikeFullSplashPct", "ThunderRingRadius",
+    "ThunderRingRadiusUp", "ThunderRingDamagePct", "ThunderRingDamagePctUp", "ThunderRingCooldown",
+    "ThunderRingOrbRadius", "ThunderRingOrbPct", "ThunderRingChainRangeUp", "ThunderStormDamagePct",
+    "ThunderStormDamagePctUp", "ThunderStormCooldown", "ThunderStormWeakPct", "ThunderStormKillRefund",
+    "ThunderStormRefundCap", "ThunderPistolMarkedBonusPct", "ThunderChainDecayUp", "ThunderScatterRadius",
+    "ThunderScatterPct1", "ThunderScatterPct2", "ThunderGuardRadius", "ThunderGuardPct1", "ThunderGuardPct2",
+    "ThunderGuardCooldown1", "ThunderGuardCooldown2", "ThunderGuardSlow", "ThunderOverloadPerStrike",
+    "ThunderOverloadPerRing", "ThunderOverloadPerStormBolt", "ThunderOverloadStormCap",
+    "ThunderOverloadPerDetonate", "ThunderOverloadDecayDelay", "ThunderOverloadDecayRate",
+    "ThunderOverloadBonusPer20Pct1", "ThunderOverloadBonusPer20Pct2", "ThunderOverloadGainCut",
+    "ThunderFatalSelfDamage", "ThunderFatalParalyzeTime", "ThunderFatalAftermath", "ThunderFatalBonusMult",
+    "ThunderGroundVent1", "ThunderGroundVent2", "ThunderGroundVent3", "ThunderGroundCooldown",
+    "ThunderGroundRadius", "ThunderDrainVent1", "ThunderDrainVent2", "ThunderDrainVent3",
+    "ThunderDrainCooldown", "ThunderDrainRadius", "ThunderRodDrop1", "ThunderRodDrop2", "ThunderRodDrop3",
+    "ThunderRodPause1", "ThunderRodPause2", "ThunderRodPause3", "ThunderRodTrigger",
+    "ThunderRodStormBonusPct", "ThunderExtCooldown", "ThunderExtCooldownUp", "ThunderExtBonusPct",
+    "ThunderExtStun", "ThunderShopVent",
+]
+THUNDER_INT_COLUMNS = [
+    "ThunderChargeMax", "ThunderPistolCharge", "ThunderChainCount", "ThunderPistolExtraStack",
+    "ThunderPistolReloadFullStack", "ThunderChainExtraLink", "ThunderScatterTargets2",
+    "ThunderGroundTargets3", "ThunderDrainTargets3", "ThunderExtExtraBounce",
+]
+EXPECTED_COLUMNS["DT_GreyboxTuning.csv"] += THUNDER_FLOAT_COLUMNS + THUNDER_INT_COLUMNS
 
 ENUMS = {
     "SkillType": {"Active", "Passive"},
@@ -283,11 +365,11 @@ def check_floor(rows, wave_rows):
             boss_count += 1
             if wave_count != 1:
                 err(f"Boss 层 {name} 的波数应为 1，当前 {wave_count}")
-            if not pre_shop or not evac:
-                err(f"Boss 层 {name} 必须开启撤离前商店与楼顶撤离点")
+            if name == "F05" and (shop or pre_shop or evac):
+                err(f"地下 Boss 层 {name} 不应配置楼顶撤离或商店")
         elif wave_count != 3:
             err(f"普通层 {name} 的波数必须是 3，当前 {wave_count}")
-        if not shop and not pre_shop:
+        if not is_boss and not shop and not pre_shop:
             err(f"楼层 {name} 没有配置任何商店")
     if boss_count != 1:
         err(f"必须恰好有 1 个 Boss 层，当前 {boss_count}")
@@ -390,7 +472,33 @@ def check_greybox_tuning(rows):
         "ImpactPush", "EnemySpacing", "ChipLifetime", "MarkLifetime",
         "JumpGravityScale", "LandingDuration", "GroundGrip", "EnemyRepathTime",
         "FoundryMarkDuration", "FoundryMarkDurationUpgraded", "FoundryStarterCooldown", "FoundryPulseCooldown", "FoundryCoolCooldown", "FoundryBurstRadius", "FoundryBurstDamage", "FoundryStarterBonus", "FoundryHeatPerBurst", "FoundryManualCooling", "FoundryReloadCooling", "FoundryReloadCooldown", "FoundryQuietDelay", "FoundryQuietCoolingRate", "FoundryShopCooling", "FoundryChainRadius", "FoundryChainRadiusUpgraded", "FoundryFurnaceBonusDamage", "FoundryExternalBonusDamage", "FoundryFuseSuppression", "FoundryFuseSuppressionUpgraded", "FoundryPulseStun", "FoundryChainSpeedMultiplier", "FoundryChainCooldown", "FoundryChainSpeedDuration",
-    ]
+        # M5.5 ARCH_05 机械大师调参
+        "MachinistDeployRange", "MachinistTurretCooldown", "MachinistTurretInterval", "MachinistTurretDamage",
+        "MachinistTurretRange", "MachinistTurretRangeLv2",
+        "MachinistBeaconDuration", "MachinistBeaconDurationLv2", "MachinistBeaconBonus", "MachinistBeaconTransferRadius",
+        "MachinistSupportCooldown", "MachinistSupportInterval", "MachinistSupportRange",
+        "MachinistSupportRadius", "MachinistSupportRadiusLv2", "MachinistSupportDamage", "MachinistSupportDamageLv2",
+        "MachinistSupportSplashRatio", "MachinistSupportLv3Bonus", "MachinistSupportLv3RadiusBonus", "MachinistSupportLv3Stun",
+        "MachinistTracerCooldown", "MachinistTracerDamageRatio", "MachinistTracerDamageRatioLv2",
+        "MachinistScrapRadius", "MachinistScrapRadiusLv2", "MachinistScrapDamage", "MachinistScrapDamageLv2", "MachinistScrapBeaconDuration", "MachinistTurretMaxHits", "MachinistSupportMaxHits", "MachinistTurretMaxAttackers",
+        "MachinistCoreRateBonusLv1", "MachinistCoreRateBonusLv2", "MachinistCoreRateBonusLv3",
+        "MachinistCoreDamageBonusLv1", "MachinistCoreDamageBonusLv2", "MachinistCoreDamageBonusLv3",
+        "MachinistCoreDurationLv1", "MachinistCoreDurationLv2", "MachinistCoreDurationLv3",
+        "MachinistCoreCooldownLv1", "MachinistCoreCooldownLv2", "MachinistCoreCooldownLv3",
+        "MachinistCritChanceLv1", "MachinistCritChanceLv2", "MachinistCritChanceLv3", "MachinistCritMultiplier",
+        "MachinistOverfillShotsLv1", "MachinistOverfillShotsLv2", "MachinistOverfillShotsLv3",
+        "MachinistOverfillDamageBonusLv1", "MachinistOverfillDamageBonusLv2", "MachinistOverfillDamageBonusLv3",
+        "MachinistOverfillRadiusBonusLv1", "MachinistOverfillRadiusBonusLv2", "MachinistOverfillRadiusBonusLv3",
+        "MachinistOverfillStunLv1", "MachinistOverfillStunLv2", "MachinistOverfillStunLv3",
+        # M5.5 ARCH_06 武器大师调参（含整数列，统一要求 > 0）
+        "WMAkDamageRatio", "WMAkFireInterval", "WMAkFireIntervalLv3", "WMAkAmmoCap", "WMAkAmmoCapLv2", "WMAkRegenInterval", "WMAkSpread", "WMAkRange",
+        "WMAa12DamageRatio", "WMAa12Pellets", "WMAa12PelletsLv2", "WMAa12PelletsLv3", "WMAa12FireInterval", "WMAa12AmmoCap", "WMAa12RegenInterval", "WMAa12Spread",
+        "WMAa12Range", "WMAwpDamageRatio", "WMAwpFireInterval", "WMAwpAmmoCap", "WMAwpAmmoCapLv3", "WMAwpRegenInterval", "WMAwpRegenIntervalLv3", "WMAwpSpread",
+        "WMAwpRange", "WMAwpPierceFalloff", "WMAwpPierceFalloffLv2", "WMAwpMaxTargets", "WMTwinChanceLv1", "WMTwinChanceLv2", "WMTwinChanceLv3", "WMRapidBonusLv1",
+        "WMRapidBonusLv2", "WMRapidBonusLv3", "WMSplashRadiusLv1", "WMSplashRadiusLv2", "WMSplashRadiusLv3", "WMSplashRatioLv1", "WMSplashRatioLv2", "WMSplashRatioLv3",
+        "WMCritChanceLv1", "WMCritChanceLv2", "WMCritChanceLv3", "WMCritMultiplier", "WMRefundAmountLv1", "WMRefundAmountLv2", "WMRefundAmountLv3", "WMRefundRegenBonusLv2",
+        "WMMinFireInterval", "WMReloadTime", "WMReloadBonusLv2", "WMReloadBonusLv3",
+    ] + WIND_FLOAT_COLUMNS + THUNDER_FLOAT_COLUMNS
     for column in positive_float:
         value = as_float(row[column], "DT_GreyboxTuning", name, column)
         if value <= 0:
@@ -407,11 +515,26 @@ def check_greybox_tuning(rows):
         err("手枪散布须小于90度，刀半角至多90度")
     if min(float(row["EliteHealthScale"]), float(row["EliteDamageScale"])) <= 1:
         err("精英倍率须大于1")
-    for column in ["ShopStockCount", "ShopLockCount", "MagazineSize", "SpawnRetryLimit", "MaxChips", "MaxMarks"]:
+    for column in ["ShopStockCount", "ShopLockCount", "MagazineSize", "SpawnRetryLimit", "MaxChips", "MaxMarks",
+                   "WMAkAmmoCap", "WMAkAmmoCapLv2", "WMAa12Pellets", "WMAa12PelletsLv2", "WMAa12PelletsLv3", "WMAa12AmmoCap",
+                   "WMAwpAmmoCap", "WMAwpAmmoCapLv3", "WMAwpMaxTargets",
+                   "WMRefundAmountLv1", "WMRefundAmountLv2", "WMRefundAmountLv3"]:
         value = as_int(row[column], "DT_GreyboxTuning", name, column)
         if value < 1:
             err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
 
+    for column in WIND_INT_COLUMNS:
+        value = as_int(row[column], "DT_GreyboxTuning", name, column)
+        if value < 1:
+            err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
+    for column in THUNDER_FLOAT_COLUMNS:
+        value = as_float(row[column], "DT_GreyboxTuning", name, column)
+        if value <= 0:
+            err(f"DT_GreyboxTuning.{column}={value}，必须大于 0")
+    for column in THUNDER_INT_COLUMNS:
+        value = as_int(row[column], "DT_GreyboxTuning", name, column)
+        if value < 1:
+            err(f"DT_GreyboxTuning.{column}={value}，必须 >= 1")
     if float(row["JumpAirControl"]) > 1:
         err("JumpAirControl 不能超过 1")
     if float(row["CombatVolume"]) > 1 or int(row["MaxChips"]) > 512 or int(row["MaxMarks"]) > 256:

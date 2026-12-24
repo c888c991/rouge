@@ -28,6 +28,7 @@ struct FRougeOwnedSkill
 {
 	FName SkillId;
 	int32 Level = 1;
+	int32 ActiveSlot = INDEX_NONE;
 };
 
 /** 三选一候选 */
@@ -212,6 +213,11 @@ public:
 	int32 GetGenericCount() const;
 	/** 剩余空格 = max(0, LibraryCap - 已用占格) */
 	int32 GetFreeSlots() const;
+	static constexpr int32 ActiveInputCount = 3;
+	FName GetActiveSkillInSlot(int32 Slot) const;
+	int32 GetActiveSlot(FName SkillId) const;
+	int32 GetFirstFreeActiveSlot() const;
+	static const TCHAR* GetActiveKeyName(int32 Slot);
 	const FRougeOwnedSkill* FindOwned(FName SkillId) const;
 	int32 GetSkillLevel(FName SkillId) const;
 	bool IsSkillOwned(FName SkillId) const;
@@ -337,6 +343,7 @@ private:
 	/** 非主导流派的致命技能不得入池（只允许外援版），避免产生第二致命线 */
 	bool IsSkillAllowedInPool(const FSkillRow& Row, FName DominantArchetype) const;
 	int32 PickIndexWeighted(const TArray<float>& Weights);
+	void AddOwnedSkill(FName SkillId, int32 PreferredSlot = INDEX_NONE);
 	FRougeOwnedSkill* FindOwnedMutable(FName SkillId);
 	void InitAffixes();
 	float GetAffixStatPct(int32 Rarity) const;

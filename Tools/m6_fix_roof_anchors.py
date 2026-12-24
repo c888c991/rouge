@@ -1,0 +1,31 @@
+import unreal as u
+levels=u.get_editor_subsystem(u.LevelEditorSubsystem)
+editor=u.get_editor_subsystem(u.UnrealEditorSubsystem)
+def fix(label,location,size):
+    actor=next((a for a in ea.get_all_level_actors() if a.get_actor_label()==label),None)
+    assert actor,label
+    actor.set_actor_location(location,False,False)
+    actor.set_editor_property("block_size",u.Vector(*size))
+    actor.refresh_block()
+ea=u.get_editor_subsystem(u.EditorActorSubsystem)
+def set_tags(label,tags):
+    actor=next((a for a in ea.get_all_level_actors() if a.get_actor_label()==label),None)
+    assert actor,label
+    actor.set_editor_property("tags",[u.Name(tag) for tag in tags])
+assert levels.load_level("/Game/Greybox/Maps/L_M6_Rooftop")
+fix("M65_CabRear",u.Vector(40400,0,160),[20,400,320])
+fix("M65_CabLeft",u.Vector(40600,-200,160),[400,20,320])
+fix("M65_CabRight",u.Vector(40600,200,160),[400,20,320])
+fix("M65_DoorLeft",u.Vector(40800,-80,145),[12,160,290])
+fix("M65_DoorRight",u.Vector(40800,80,145),[12,160,290])
+fix("M65_Call",u.Vector(40940,0,1),[220,150,2])
+assert levels.save_current_level()
+assert levels.load_level("/Game/Greybox/Maps/L_M6_Energy_B1")
+fix("B1_BackupDoorLeft",u.Vector(33738,1475,145),[12,150,290])
+fix("B1_BackupDoorRight",u.Vector(33738,1625,145),[12,150,290])
+set_tags("B1_BackupFloor",["RougeEscape","RougeEscape_Cab"])
+set_tags("B1_BackupDoorLeft",["RougeEscape","RougeEscape_Left"])
+set_tags("B1_BackupDoorRight",["RougeEscape","RougeEscape_Right"])
+set_tags("B1_BackupCall",["RougeEscape","RougeEscape_Call"])
+assert levels.save_current_level()
+print("M65_LIFT_ANCHORS_FIXED")

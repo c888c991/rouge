@@ -2,6 +2,10 @@
 
 #include "RougeGameMode.h"
 #include "RougeCore.h"
+#include "RougeTurret.h"
+
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Kismet/GameplayStatics.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -181,9 +185,9 @@ void URougeUIWidget::BuildStaticUI()
 		return Edge;
 	};
 	RiskEdgeTop = AddRiskEdge(FAnchors(0.f, 0.f, 1.f, 0.f), FMargin(0.f, 0.f, 0.f, 16.f));
-	RiskEdgeBottom = AddRiskEdge(FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(0.f, -16.f, 0.f, 0.f));
+	RiskEdgeBottom = AddRiskEdge(FAnchors(0.f, 1.f, 1.f, 1.f), FMargin(0.f, -16.f, 0.f, 16.f));
 	RiskEdgeLeft = AddRiskEdge(FAnchors(0.f, 0.f, 0.f, 1.f), FMargin(0.f, 0.f, 16.f, 0.f));
-	RiskEdgeRight = AddRiskEdge(FAnchors(1.f, 0.f, 1.f, 1.f), FMargin(-16.f, 0.f, 0.f, 0.f));
+	RiskEdgeRight = AddRiskEdge(FAnchors(1.f, 0.f, 1.f, 1.f), FMargin(-16.f, 0.f, 16.f, 0.f));
 
 	// ---- 顶部提示条（波次开始 / 商店解锁 / 调试反馈） ----
 	HintBorder = MakeTextPanel(TEXT(""), 34, ColTitle, true, FLinearColor(0.f, 0.f, 0.f, 0.68f));
@@ -281,6 +285,44 @@ void URougeUIWidget::BuildStaticUI()
 		PanelSlot->SetZOrder(20);
 	}
 	ModalRoot->SetVisibility(ESlateVisibility::Collapsed);
+
+	// ---- 炮台头顶血条池（世界空间投影；哨戒 2 座 + 火力支援 1 座 + 1 余量）----
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		UBorder* Back = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Back->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.72f));
+		Back->SetPadding(FMargin(2.f));
+		Back->SetVisibility(ESlateVisibility::Collapsed);
+
+		UOverlay* BarOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+		BarOverlay->SetVisibility(ESlateVisibility::HitTestInvisible);
+		USizeBox* FillSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		FillSize->SetVisibility(ESlateVisibility::HitTestInvisible);
+		FillSize->SetHeightOverride(8.f);
+		FillSize->SetWidthOverride(80.f);
+		UBorder* Fill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Fill->SetBrushColor(FLinearColor(.12f, .85f, 1.f, 1.f));
+		Fill->SetPadding(FMargin(0.f));
+		Fill->SetVisibility(ESlateVisibility::HitTestInvisible);
+		FillSize->SetContent(Fill);
+		if (UOverlaySlot* S = BarOverlay->AddChildToOverlay(FillSize))
+		{
+			S->SetHorizontalAlignment(HAlign_Left);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
+		Back->SetContent(BarOverlay);
+		if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(Back))
+		{
+			PanelSlot->SetAnchors(FAnchors(0.f, 0.f));
+			PanelSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			PanelSlot->SetSize(FVector2D(84.f, 12.f));
+			PanelSlot->SetAutoSize(false);
+			PanelSlot->SetZOrder(5);
+		}
+		TurretBarBacks.Add(Back);
+		TurretBarFillSizes.Add(FillSize);
+		TurretBarFills.Add(Fill);
+	}
 }
 
 // =====================================================================
@@ -310,6 +352,7 @@ void URougeUIWidget::RefreshUI()
 		case ERougeOverlay::Draft: BuildDraftModal(); break;
 		case ERougeOverlay::Shop: BuildShopModal(); break;
 		case ERougeOverlay::AffixReroll: BuildAffixRerollModal(); break;
+		case ERougeOverlay::Victory: BuildVictoryModal(); break;
 		case ERougeOverlay::Death: BuildDeathModal(); break;
 		default: break;
 		}
@@ -363,8 +406,30 @@ void URougeUIWidget::UpdateHudTexts()
 	const float Bloom = GM->GetAction() == ECombatAction::Shot ? 1.f - GM->ActionProgress() : 0.f;
 	Reticle->SetRenderScale(FVector2D(1.f + .42f * Bloom + (GM->KilledTarget() ? .55f : 0.f)));
 	Reticle->SetColorAndOpacity(FSlateColor(GM->KilledTarget() ? FLinearColor(1,.17,.03) : GM->HitTarget() ? ColOk : ColText));
-	FString WeaponLabel = GM->HasKnife() ? FString(TEXT("小刀")) :
-		FString::Printf(TEXT("手枪  %d / %d"), GM->GetAmmo(), Core.Tuning.MagazineSize);
+	// M5.6 武器大师：持枪时显示当前枪械、独立弹药池与下一发回复进度；初始手枪/小刀沿用原显示
+	const int32 WMAmmo = GM->GetWMAmmo();
+	FString WeaponLabel;
+	if (WMAmmo >= 0)
+	{
+		const TCHAR* Name = TEXT("AK 突击步枪");
+		switch (GM->GetWMGun())
+		{
+		case EWMGun::AA12: Name = TEXT("AA12 霰弹枪"); break;
+		case EWMGun::AWP: Name = TEXT("AWP 狙击枪"); break;
+		default: break;
+		}
+		const int32 Steps = FMath::RoundToInt(GM->GetWMRegenProgress() * 10.f);
+		FString Bar;
+		for (int32 I = 0; I < 10; ++I) Bar += I < Steps ? TEXT("|") : TEXT(".");
+		// 主弹夹/备用弹夹合并显示为一个分数：当前主弹夹 / 当前备用弹夹
+		WeaponLabel = FString::Printf(TEXT("%s  %d/%d  回复[%s]"),
+			Name, WMAmmo, GM->GetWMReserve(), *Bar);
+	}
+	else
+	{
+		WeaponLabel = GM->HasKnife() ? FString(GM->HasWindSkill() ? TEXT("太刀") : TEXT("小刀")) :
+			FString::Printf(TEXT("手枪  %d / %d"), GM->GetAmmo(), Core.Tuning.MagazineSize);
+	}
 	switch (GM->GetAction())
 	{
 	case ECombatAction::Swap: WeaponLabel += TEXT("   切换中"); break;
@@ -372,7 +437,16 @@ void URougeUIWidget::UpdateHudTexts()
 	case ECombatAction::Swing: WeaponLabel += TEXT("   挥砍"); break;
 	case ECombatAction::Recover:
 	case ECombatAction::Shot: WeaponLabel += TEXT("   恢复中"); break;
-	default: WeaponLabel += !GM->HasKnife() && !GM->GetAmmo() ? TEXT("   R 换弹") : TEXT("   就绪"); break;
+	default:
+		if (WMAmmo >= 0)
+		{
+			const int32 WMReserve = GM->GetWMReserve();
+			if (WMAmmo == 0) WeaponLabel += WMReserve > 0 ? TEXT("   开火自动换弹 / R") : TEXT("   弹药回复中");
+			else if (WMAmmo < GM->GetWMAmmoCap() && WMReserve > 0) WeaponLabel += TEXT("   R 换弹");
+			else WeaponLabel += TEXT("   就绪");
+		}
+		else WeaponLabel += !GM->HasKnife() && !GM->GetAmmo() ? TEXT("   R 换弹") : TEXT("   就绪");
+		break;
 	}
 	if (GM->KilledTarget()) WeaponLabel += TEXT("   击杀");
 	if (GM->TookDamage()) WeaponLabel += TEXT("   受伤");
@@ -407,12 +481,22 @@ void URougeUIWidget::UpdateHudTexts()
 			WaveInfo = TEXT("整备中");
 			break;
 		case ERougePhase::ShopUnlocked:
-			WaveInfo = TEXT("波次全部清空");
+			WaveInfo = GM->IsLiftDeparting() ? TEXT("电梯转场") : TEXT("波次全部清空");
+			break;
+		case ERougePhase::BossCleared:
+			WaveInfo = TEXT("地下设施已清空");
+			break;
+		case ERougePhase::RoofEvacuation:
+			WaveInfo = TEXT("直升机正在接近");
+			break;
+		case ERougePhase::Victory:
+			WaveInfo = TEXT("已撤离");
 			break;
 		case ERougePhase::GameOver:
 			WaveInfo = TEXT("已阵亡");
 			break;
 		}
+		if (GM->GetBossMaxHP() > 0) WaveInfo = FString::Printf(TEXT("Boss %d/%d"), GM->GetBossHP(), GM->GetBossMaxHP());
 		HudLine1->SetText(FText::FromString(FString::Printf(TEXT("%s（%s） ｜ 第 %d/%d 波 ｜ %s"),
 			*Core.GetFloorDisplayName(FloorId), *FloorId.ToString(), Run.WaveIndex, Run.GetWaveCount(), *WaveInfo)));
 		HudLine2->SetText(FText::FromString(FString::Printf(TEXT("生命 %d/%d ｜ 金币 %d ｜ 等级 Lv%d ｜ 经验 %d/%d"),
@@ -431,16 +515,20 @@ void URougeUIWidget::UpdateHudTexts()
 			RiskText = FString::Printf(TEXT(" ｜ 风险 %.0f/%.0f（警告 %.0f｜致命 %.0f）"),
 				Run.RiskValue, Risk->MaxValue, Risk->WarningThreshold, Risk->FatalThreshold);
 		}
-		HudLine4->SetText(FText::FromString(FString::Printf(
-			TEXT("通用计数 %d ｜ 保底 %d/%d ｜ 当前伤害 %d ｜ 被动 %d/%d%s"),
-			Run.GetGenericCount(), Run.PityCounter, Core.Growth.PityInterval, GM->HasKnife() ? Run.GetKnifeDamage() : Run.GetPistolDamage(),
-			Run.GetPassiveCount(), Run.PassiveCap, *RiskText)));
-		const FString FoundryStatus = GM->GetFoundryStatus();
-		if (!FoundryStatus.IsEmpty()) HudLine4->SetText(FText::FromString(FoundryStatus));
+		FString SkillStatus = GM->GetActiveSkillStatus() + RiskText;
+		for (const FString& Resource : {GM->GetWindStatus(), GM->GetThunderStatus(), GM->GetMachinistStatus()})
+			if (!Resource.IsEmpty()) SkillStatus += TEXT(" ｜ ") + Resource;
+		HudLine4->SetText(FText::FromString(SkillStatus));
 
 		FString Status;
 		FLinearColor StatusColor = ColOk;
-		if (Phase == ERougePhase::ShopUnlocked && Ov == ERougeOverlay::None)
+		if (Phase == ERougePhase::BossCleared)
+		{
+			Status = GM->IsEscapeLiftActive()
+				? TEXT("B1 备用电梯已开放，前往呼叫撤离")
+				: TEXT("Boss 已击败，备用电梯正在启动");
+		}
+		else if (Phase == ERougePhase::ShopUnlocked && Ov == ERougeOverlay::None && !GM->IsLiftDeparting())
 		{
 			Status = GM->HasLift() ? TEXT("清场完成  ｜  蓝色商店可补给，绿色电梯可出发") : TEXT("到蓝色商店区按 E 进店");
 		}
@@ -460,7 +548,16 @@ void URougeUIWidget::UpdateHudTexts()
 	}
 
 	// 顶部提示条：只在没有弹窗时显示（弹窗打开时让位给弹窗标题，避免与 HUD / 弹窗内容重叠）
-	const FString Hint = GM->GetHintMessage();
+	const bool bFault = GM->IsFaultTravel();
+	HudBorder->SetVisibility(bFault ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	if (UCanvasPanelSlot* HintSlot = Cast<UCanvasPanelSlot>(HintBorder->Slot))
+	{
+		HintSlot->SetAnchors(bFault ? FAnchors(.5f, .72f) : FAnchors(.5f, 0.f));
+		HintSlot->SetAlignment(FVector2D(.5f, bFault ? .5f : 0.f));
+		HintSlot->SetPosition(bFault ? FVector2D::ZeroVector : FVector2D(0.f, 196.f));
+	}
+	HintBorder->SetBrushColor(bFault ? FLinearColor(.22f,.025f,.008f,.9f) : FLinearColor(0.f,0.f,0.f,.68f));
+	const FString Hint = bFault ? FString::Printf(TEXT("电梯失控  |  %s"), *GM->GetFaultReadout()) : GM->GetHintMessage();
 	if (Hint != CachedHint)
 	{
 		CachedHint = Hint;
@@ -477,11 +574,12 @@ void URougeUIWidget::UpdateHudTexts()
 	}
 
 	// M3：风险达到警告线时显示屏幕边缘红色窄带（占位反馈，弹窗打开时让位给弹窗）
-	const bool bShowRiskEdge = Ov == ERougeOverlay::None && GM->GetRun().IsRiskWarning();
-	auto SetEdge = [bShowRiskEdge](UBorder* B)
+	const bool bShowRiskEdge = Ov == ERougeOverlay::None && (bFault || GM->GetRun().IsRiskWarning());
+	auto SetEdge = [bShowRiskEdge, bFault](UBorder* B)
 	{
 		if (B)
 		{
+			B->SetBrushColor(bFault ? FLinearColor(1.f,.18f,.025f,.8f) : FLinearColor(.85f,.08f,.06f,.55f));
 			B->SetVisibility(bShowRiskEdge ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		}
 	};
@@ -489,6 +587,65 @@ void URougeUIWidget::UpdateHudTexts()
 	SetEdge(RiskEdgeBottom);
 	SetEdge(RiskEdgeLeft);
 	SetEdge(RiskEdgeRight);
+
+	UpdateTurretHealthBars();
+}
+
+void URougeUIWidget::UpdateTurretHealthBars()
+{
+	ARougeGameMode* GM = GameMode.Get();
+	if (!GM || TurretBarBacks.Num() == 0)
+	{
+		return;
+	}
+	const ERougeOverlay Ov = GM->GetOverlay();
+	const ERougePhase Phase = GM->GetPhase();
+	const bool bAllow = Ov == ERougeOverlay::None && Phase != ERougePhase::NotStarted && Phase != ERougePhase::GameOver;
+	APlayerController* PC = GetOwningPlayer();
+	int32 Used = 0;
+	if (bAllow && PC)
+	{
+		// ProjectWorldToScreen 返回的是视口像素坐标；UMG 画布使用局部坐标，需除以 DPI 缩放
+		const float DpiScale = FMath::Max(.01f, UWidgetLayoutLibrary::GetViewportScale(this));
+		int32 ViewX = 0;
+		int32 ViewY = 0;
+		PC->GetViewportSize(ViewX, ViewY);
+		auto AddBar = [&](ARougeTurret* Turret)
+		{
+			if (!IsValid(Turret) || Used >= TurretBarBacks.Num())
+			{
+				return;
+			}
+			FVector2D Screen;
+			if (!UGameplayStatics::ProjectWorldToScreen(PC, Turret->GetHealthBarAnchor(), Screen))
+			{
+				return;
+			}
+			if (ViewX > 0 && ViewY > 0 && (Screen.X < -24.0 || Screen.Y < -24.0 || Screen.X > ViewX + 24.0 || Screen.Y > ViewY + 24.0))
+			{
+				return;
+			}
+			UBorder* Back = TurretBarBacks[Used];
+			USizeBox* FillSize = TurretBarFillSizes[Used];
+			UBorder* Fill = TurretBarFills[Used];
+			const float Ratio = Turret->GetHealthRatio();
+			FillSize->SetWidthOverride(FMath::Max(0.f, 80.f * Ratio));
+			const FLinearColor Healthy = Turret->IsHeavy() ? FLinearColor(1.f, .55f, .08f, 1.f) : FLinearColor(.12f, .85f, 1.f, 1.f);
+			Fill->SetBrushColor(Ratio <= .3f ? FLinearColor(1.f, .2f, .14f, 1.f) : Healthy);
+			if (UCanvasPanelSlot* PanelSlot = Cast<UCanvasPanelSlot>(Back->Slot))
+			{
+				PanelSlot->SetPosition(Screen / DpiScale);
+			}
+			Back->SetVisibility(ESlateVisibility::HitTestInvisible);
+			++Used;
+		};
+		for (ARougeTurret* Turret : GM->GetMachinistTurrets()) AddBar(Turret);
+		for (ARougeTurret* Turret : GM->GetMachinistSupportTurrets()) AddBar(Turret);
+	}
+	for (int32 Index = Used; Index < TurretBarBacks.Num(); ++Index)
+	{
+		TurretBarBacks[Index]->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void URougeUIWidget::RefreshLibraryPanel()
@@ -537,7 +694,10 @@ void URougeUIWidget::RefreshLibraryPanel()
 		const FSkillRow* Row = Core.FindSkill(Owned.SkillId);
 		const FString ArchName = Row ? Core.GetArchetypeDisplayName(Row->ArchetypeId) : FString();
 		AddLine(FString::Printf(TEXT("· %s  Lv%d（占 %d 格）"), *Core.GetSkillDisplayName(Owned.SkillId), Owned.Level, 1), 24, ColText, true);
-		AddLine(FString::Printf(TEXT("    %s · %s"), Run.IsSkillActiveType(Owned.SkillId) ? TEXT("主动") : TEXT("被动"), *ArchName), 19, ColDim, false);
+		const int32 KeySlot = Run.GetActiveSlot(Owned.SkillId);
+		const FString Type = KeySlot == INDEX_NONE ? TEXT("被动") :
+			FString::Printf(TEXT("主动 %s"), FRougeRun::GetActiveKeyName(KeySlot));
+		AddLine(FString::Printf(TEXT("    %s · %s"), *Type, *ArchName), 19, ColDim, false);
 	}
 	if (Run.Library.Num() == 0)
 	{
@@ -643,6 +803,8 @@ void URougeUIWidget::BuildDraftModal()
 		{
 			Line1 = FString::Printf(TEXT("%d 号位 ｜ 新技能「%s」"), i + 1, *Name);
 			Line2 = FString::Printf(TEXT("%s · %s · 1 级进库（占 1 格）"), *ArchName, *TypeName);
+			if (Run.IsSkillActiveType(Cand.SkillId))
+				Line2 += FString::Printf(TEXT(" · %s 键"), FRougeRun::GetActiveKeyName(Run.GetFirstFreeActiveSlot()));
 			Bg = BtnBlue;
 		}
 		else if (Cand.Category == ERougeDraftCategory::Upgrade)
@@ -723,9 +885,13 @@ void URougeUIWidget::BuildDraftReplaceModal()
 		const FSkillRow* OldRow = Core.FindSkill(OldId);
 		const int32 OldLevel = Run.GetSkillLevel(OldId);
 		const FString OldArch = OldRow ? Core.GetArchetypeDisplayName(OldRow->ArchetypeId) : FString();
-		const FString OldType = Run.IsSkillActiveType(OldId) ? TEXT("主动") : TEXT("被动");
-		const FString Label = FString::Printf(TEXT("丢弃「%s」Lv%d（占 %d 格 · %s · %s）"),
-			*Core.GetSkillDisplayName(OldId), OldLevel, 1, *OldType, *OldArch);
+		const int32 OldSlot = Run.GetActiveSlot(OldId);
+		const FString OldType = OldSlot == INDEX_NONE ? TEXT("被动") :
+			FString::Printf(TEXT("主动 %s"), FRougeRun::GetActiveKeyName(OldSlot));
+		const FString Label = OldSlot != INDEX_NONE && Run.IsSkillActiveType(NewSkillId)
+			? FString::Printf(TEXT("%s · %s Lv%d → %s Lv1"), FRougeRun::GetActiveKeyName(OldSlot),
+				*Core.GetSkillDisplayName(OldId), OldLevel, *NewName)
+			: FString::Printf(TEXT("丢弃「%s」Lv%d（%s · %s）"), *Core.GetSkillDisplayName(OldId), OldLevel, *OldType, *OldArch);
 		UButton* Btn = AddModalButton(Label, 25, 900.f, 62.f, true, BtnRed, i == 0 ? 20.f : 8.f);
 		switch (i)
 		{
@@ -824,8 +990,13 @@ void URougeUIWidget::BuildShopModal()
 			switch (Row->Category)
 			{
 			case EShopCategory::RiskMitigation:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Run.ActiveRiskLineId == FName(TEXT("RISK_03")) ? Core.Tuning.FoundryShopCooling : Core.Tuning.RiskMitigationAmount);
+			{
+				float Mitigation = Core.Tuning.RiskMitigationAmount;
+				if (Run.ActiveRiskLineId == FName(TEXT("RISK_03"))) Mitigation = Core.Tuning.FoundryShopCooling;
+				else if (Run.ActiveRiskLineId == FName(TEXT("RISK_02"))) Mitigation = Core.Tuning.ThunderShopVent;
+				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Mitigation);
 				break;
+			}
 			case EShopCategory::RefreshTicket:
 				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次升级三选一额外 +1 次刷新（可累加）"), *CatName);
 				break;
@@ -1080,6 +1251,19 @@ void URougeUIWidget::BuildDeathModal()
 	UButton* RestartBtn = AddModalButton(TEXT("重新开始"), 30, 380.f, 70.f, true, BtnBlue, 26.f);
 	RestartBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnRestartClicked);
 	AddModalText(TEXT("重新开始会重新载入关卡，回到开局六选一（本局技能库、金币、商品购买次数全部清空）。"), 20, ColDim, 16.f, false);
+}
+
+void URougeUIWidget::BuildVictoryModal()
+{
+	ARougeGameMode* GM = GameMode.Get();
+	if (!GM) return;
+	const FRougeRun& Run = GM->GetRun();
+	AddModalText(TEXT("成功撤离"), 58, ColOk, 0.f, true);
+	AddModalText(TEXT("直升机已从楼顶接走你"), 28, ColText, 14.f, true);
+	AddModalText(FString::Printf(TEXT("击败 Boss 并成功逃出地下设施\n等级 Lv%d  ｜  金币 %d  ｜  技能库 %d/%d 格"),
+		Run.Level, Run.Gold, Run.GetSlotsUsed(), Run.LibraryCap), 25, ColText, 20.f, true);
+	UButton* RestartBtn = AddModalButton(TEXT("再开一局"), 30, 380.f, 70.f, true, BtnBlue, 26.f);
+	RestartBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnRestartClicked);
 }
 
 // =====================================================================
