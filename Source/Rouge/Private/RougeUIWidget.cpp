@@ -3,12 +3,15 @@
 #include "RougeGameMode.h"
 #include "RougeCore.h"
 #include "RougeTurret.h"
+#include "RougeEnemy.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Kismet/GameplayStatics.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/Image.h"
+#include "Engine/Texture2D.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
@@ -16,10 +19,15 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
+#include "Components/ProgressBar.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
+#include "Components/ScaleBox.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
 #include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -80,6 +88,7 @@ UButton* URougeUIWidget::MakeButton(const FString& Label, int32 FontSize, float 
 	Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
 	UTextBlock* Text = MakeText(Label, FontSize, bEnabled ? FLinearColor::White : FLinearColor(0.72f, 0.72f, 0.72f, 1.f), true, true);
+    Text->SetWrapTextAt(FMath::Max(40.f,Width-24.f));
 	if (USizeBoxSlot* BoxSlot = Cast<USizeBoxSlot>(Box->SetContent(Text)))
 	{
 		BoxSlot->SetHorizontalAlignment(HAlign_Center);
@@ -120,7 +129,11 @@ TWidget* URougeUIWidget::AddModalWidget(TWidget* Widget, float PaddingTop)
 
 UTextBlock* URougeUIWidget::AddModalText(const FString& Str, int32 FontSize, const FLinearColor& Color, float PaddingTop, bool bBold, bool bCenter)
 {
-	return AddModalWidget(MakeText(Str, FontSize, Color, bBold, bCenter), PaddingTop);
+    UTextBlock* Text = MakeText(Str, FontSize, Color, bBold, bCenter);
+    float ViewWidth = UWidgetLayoutLibrary::GetViewportSize(this).X / FMath::Max(.01f,UWidgetLayoutLibrary::GetViewportScale(this));
+    if (ViewWidth < 400.f) ViewWidth = 1600.f;
+    Text->SetWrapTextAt(FMath::Clamp(ViewWidth-100.f,200.f,900.f));
+    return AddModalWidget(Text, PaddingTop);
 }
 
 UButton* URougeUIWidget::AddModalButton(const FString& Label, int32 FontSize, float Width, float Height, bool bEnabled, const FLinearColor& BgColor, float PaddingTop)
@@ -146,6 +159,8 @@ void URougeUIWidget::BuildStaticUI()
 	HudLine3 = MakeText(TEXT(""), 22, ColDim, true);
 	HudLine4 = MakeText(TEXT(""), 20, ColDim, true);
 	HudStatus = MakeText(TEXT(""), 24, ColOk, true);
+    for (UTextBlock* Line : {HudLine1.Get(),HudLine2.Get(),HudLine3.Get(),HudLine4.Get(),HudStatus.Get()})
+        Line->SetWrapTextAt(480.f);
 	auto AddHudLine = [HudBox](UTextBlock* Line, float TopPad)
 	{
 		if (UVerticalBoxSlot* S = HudBox->AddChildToVerticalBox(Line))
@@ -156,6 +171,13 @@ void URougeUIWidget::BuildStaticUI()
 	};
 	AddHudLine(HudLine1, 0.f);
 	AddHudLine(HudLine2, 6.f);
+    ExperienceBar = WidgetTree->ConstructWidget<UProgressBar>();
+    ExperienceBar->SetFillColorAndOpacity(ColTitle);
+    auto* XpSize = WidgetTree->ConstructWidget<USizeBox>();
+    XpSize->SetWidthOverride(260.f);
+    XpSize->SetHeightOverride(7.f);
+    XpSize->SetContent(ExperienceBar);
+    if (auto* S = HudBox->AddChildToVerticalBox(XpSize)) S->SetPadding(FMargin(0,5,0,0));
 	AddHudLine(HudLine3, 6.f);
 	AddHudLine(HudLine4, 6.f);
 	AddHudLine(HudStatus, 6.f);
@@ -193,6 +215,7 @@ void URougeUIWidget::BuildStaticUI()
 	HintBorder = MakeTextPanel(TEXT(""), 34, ColTitle, true, FLinearColor(0.f, 0.f, 0.f, 0.68f));
 	HintBorder->SetPadding(FMargin(30.f, 10.f));
 	HintText = Cast<UTextBlock>(HintBorder->GetContent());
+    if (HintText) HintText->SetWrapTextAt(600.f);
 	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HintBorder))
 	{
 		PanelSlot->SetAnchors(FAnchors(0.5f, 0.f));
@@ -217,7 +240,7 @@ void URougeUIWidget::BuildStaticUI()
 	}
 	// ---- 底部操作说明 ----
 	UBorder* HelpBorder = MakeTextPanel(
-		TEXT("WASD 移动 ｜ 鼠标转向 ｜ 空格跳跃 ｜ 1 手枪  2 小刀 ｜ 左键攻击 ｜ R 换弹 ｜ Tab 技能库"),
+		TEXT("WASD 移动 ｜ 鼠标转向 ｜ 空格跳跃 ｜ 1 手枪  2 小刀 ｜ 左键攻击 ｜ R 换弹 ｜ Tab 技能 / 升级"),
 		20, ColDim, false, FLinearColor(0.f, 0.f, 0.f, 0.45f));
 	HelpBorder->SetPadding(FMargin(20.f, 7.f));
 	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(HelpBorder))
@@ -270,13 +293,21 @@ void URougeUIWidget::BuildStaticUI()
 		S->SetHorizontalAlignment(HAlign_Fill);
 		S->SetVerticalAlignment(VAlign_Fill);
 	}
-	ModalContent = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	if (UOverlaySlot* S = ModalRoot->AddChildToOverlay(ModalContent))
-	{
-		S->SetHorizontalAlignment(HAlign_Center);
-		S->SetVerticalAlignment(VAlign_Center);
-		S->SetPadding(FMargin(24.f));
-	}
+    // 弹窗内容可滚动，长说明和小窗口仍可访问底部按钮。
+    UScrollBox* ModalScroll = WidgetTree->ConstructWidget<UScrollBox>();
+    if (auto* S = ModalRoot->AddChildToOverlay(ModalScroll))
+    {
+        S->SetHorizontalAlignment(HAlign_Fill);
+        S->SetVerticalAlignment(VAlign_Fill);
+        S->SetPadding(FMargin(24.f));
+    }
+    ModalContent = WidgetTree->ConstructWidget<UVerticalBox>();
+    if (auto* S = Cast<UScrollBoxSlot>(ModalScroll->AddChild(ModalContent)))
+    {
+        S->SetHorizontalAlignment(HAlign_Center);
+        S->SetPadding(FMargin(12.f,24.f));
+    }
+
 	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(ModalRoot))
 	{
 		PanelSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -323,6 +354,80 @@ void URougeUIWidget::BuildStaticUI()
 		TurretBarFillSizes.Add(FillSize);
 		TurretBarFills.Add(Fill);
 	}
+    // 召唤者名称、流派徽记和血条复用三个控件。
+    static const ANSICHAR* IconRows[6][8] = {
+        {"...#....","...##...","..###...","..####..",".#####..",".##.##..",".#####..","..###..."},
+        {"....##..","...##...","..###...","..#####.","....##..","...##...","..##....",".##....."},
+        {"..####..",".######.",".##..##.",".######.",".##..##.",".######.","..####..","..#..#.."},
+        {"......#.","..#####.","..#.....",".######.",".......#","..#####.","......#.","..###..."},
+        {"..#..#..",".######.","###..###",".##..##.",".##..##.","###..###",".######.","..#..#.."},
+        {"...##...","..####..",".##..##.","##.##.##","##.##.##",".##..##.","..####..","...##..."}
+    };
+    for (int32 Type=0; Type<6; ++Type)
+    {
+        UTexture2D* Texture = UTexture2D::CreateTransient(8,8,PF_B8G8R8A8);
+        if (!Texture) { DuelistIconTextures.Add(nullptr); continue; }
+        Texture->NeverStream = true;
+        Texture->Filter = TF_Nearest;
+        auto& Bulk = Texture->GetPlatformData()->Mips[0].BulkData;
+        FColor* Pixels = static_cast<FColor*>(Bulk.Lock(LOCK_READ_WRITE));
+        for (int32 Y=0; Y<8; ++Y)
+            for (int32 X=0; X<8; ++X)
+                Pixels[Y*8+X] = IconRows[Type][Y][X] == '#' ? FColor::White : FColor(0,0,0,0);
+        Bulk.Unlock();
+        Texture->UpdateResource();
+        DuelistIconTextures.Add(Texture);
+    }
+    for (int32 I=0; I<3; ++I)
+    {
+        auto* Back = WidgetTree->ConstructWidget<UBorder>();
+        Back->SetBrushColor(FLinearColor(.015f,.025f,.04f,.9f));
+        Back->SetPadding(FMargin(5,3));
+        auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+        auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+        auto* Icon = WidgetTree->ConstructWidget<UBorder>();
+        Icon->SetPadding(FMargin(3,0));
+        auto* IconSize = WidgetTree->ConstructWidget<USizeBox>();
+        IconSize->SetWidthOverride(20);
+        IconSize->SetHeightOverride(20);
+        auto* Image = WidgetTree->ConstructWidget<UImage>();
+        IconSize->SetContent(Image);
+        Icon->SetContent(IconSize);
+        Row->AddChildToHorizontalBox(Icon);
+        auto* Name = MakeText(TEXT(""),16,FLinearColor::White,true);
+        if (auto* S = Row->AddChildToHorizontalBox(Name)) S->SetPadding(FMargin(6,0,0,0));
+        Column->AddChildToVerticalBox(Row);
+        auto* Bar = WidgetTree->ConstructWidget<UOverlay>();
+        auto* BarBack = WidgetTree->ConstructWidget<UBorder>();
+        BarBack->SetBrushColor(FLinearColor(.09f,.11f,.15f,1));
+        BarBack->SetPadding(FMargin(0));
+        auto* BarSize = WidgetTree->ConstructWidget<USizeBox>();
+        BarSize->SetHeightOverride(7);
+        BarSize->SetWidthOverride(132);
+        BarSize->SetContent(BarBack);
+        Bar->AddChildToOverlay(BarSize);
+        auto* FillSize = WidgetTree->ConstructWidget<USizeBox>();
+        FillSize->SetHeightOverride(7);
+        FillSize->SetWidthOverride(132);
+        auto* Fill = WidgetTree->ConstructWidget<UBorder>();
+        Fill->SetPadding(FMargin(0));
+        FillSize->SetContent(Fill);
+        if (auto* S = Bar->AddChildToOverlay(FillSize)) S->SetHorizontalAlignment(HAlign_Left);
+        if (auto* S = Column->AddChildToVerticalBox(Bar)) S->SetPadding(FMargin(0,4,0,0));
+        Back->SetContent(Column);
+        Back->SetVisibility(ESlateVisibility::Collapsed);
+        if (auto* S = RootCanvas->AddChildToCanvas(Back))
+        {
+            S->SetAnchors(FAnchors(0,0));
+            S->SetAlignment(FVector2D(.5f,1.f));
+            S->SetSize(FVector2D(148,38));
+            S->SetZOrder(6);
+        }
+        DuelistLabelBacks.Add(Back); DuelistLabelNames.Add(Name);
+        DuelistLabelIcons.Add(Icon); DuelistLabelImages.Add(Image);
+        DuelistLabelFillSizes.Add(FillSize); DuelistLabelFills.Add(Fill);
+    }
+
 }
 
 // =====================================================================
@@ -338,6 +443,8 @@ void URougeUIWidget::RefreshUI()
 	}
 
 	const ERougeOverlay Ov = GM->GetOverlay();
+    if (Ov != ERougeOverlay::Draft)
+        for (int32 I=0; I<3; ++I) { bDraftDetails[I] = false; DraftDetailIds[I] = NAME_None; }
 	ModalContent->ClearChildren();
 	if (Ov == ERougeOverlay::None)
 	{
@@ -377,9 +484,10 @@ FString URougeUIWidget::GetCategoryName(EShopCategory Category)
 	case EShopCategory::RefreshTicket: return TEXT("技能刷新券");
 	case EShopCategory::PassiveSlot: return TEXT("被动技能槽扩展");
 	case EShopCategory::AffixReroll: return TEXT("武器词条重塑");
-	case EShopCategory::StatBoost: return TEXT("基础数值提升");
+	case EShopCategory::StatBoost: return TEXT("通用强化");
 	case EShopCategory::RefreshBoost: return TEXT("刷新倾向增幅器");
 	case EShopCategory::Revive: return TEXT("重生补给");
+	case EShopCategory::Heal: return TEXT("医疗补给");
 	default: return TEXT("未知类别");
 	}
 }
@@ -496,29 +604,28 @@ void URougeUIWidget::UpdateHudTexts()
 			WaveInfo = TEXT("已阵亡");
 			break;
 		}
-		if (GM->GetBossMaxHP() > 0) WaveInfo = FString::Printf(TEXT("Boss %d/%d"), GM->GetBossHP(), GM->GetBossMaxHP());
-		HudLine1->SetText(FText::FromString(FString::Printf(TEXT("%s（%s） ｜ 第 %d/%d 波 ｜ %s"),
-			*Core.GetFloorDisplayName(FloorId), *FloorId.ToString(), Run.WaveIndex, Run.GetWaveCount(), *WaveInfo)));
-		HudLine2->SetText(FText::FromString(FString::Printf(TEXT("生命 %d/%d ｜ 金币 %d ｜ 等级 Lv%d ｜ 经验 %d/%d"),
-			Run.PlayerHP, Run.GetPlayerMaxHP(), Run.Gold, Run.Level, Run.XP, Run.GetXPToNextLevel())
-			+ (Run.bRevivesEnabled ? FString::Printf(TEXT(" ｜ 重生 %d"), Run.RevivesRemaining) : FString())));
-		HudLine3->SetText(FText::FromString(FString::Printf(TEXT("技能库占格 %d/%d（硬上限 %d） ｜ 主动 %d/%d（硬上限 %d） ｜ 主导流派：%s"),
-			Run.GetSlotsUsed(), Run.LibraryCap, Core.Growth.LibraryCapHard,
-			Run.GetActiveCount(), Run.ActiveCap, Core.Growth.ActiveCapHard,
-			*Core.GetArchetypeDisplayName(Run.GetDominantArchetype()))));
-
-		// M3：通用独立计数、保底计数（调试用）、当前伤害、风险刻度
-		FString RiskText;
-		const FRiskLineRow* Risk = Run.GetActiveRiskLine();
-		if (Risk)
-		{
-			RiskText = FString::Printf(TEXT(" ｜ 风险 %.0f/%.0f（警告 %.0f｜致命 %.0f）"),
-				Run.RiskValue, Risk->MaxValue, Risk->WarningThreshold, Risk->FatalThreshold);
-		}
-		FString SkillStatus = GM->GetActiveSkillStatus() + RiskText;
-		for (const FString& Resource : {GM->GetWindStatus(), GM->GetThunderStatus(), GM->GetMachinistStatus()})
-			if (!Resource.IsEmpty()) SkillStatus += TEXT(" ｜ ") + Resource;
-		HudLine4->SetText(FText::FromString(SkillStatus));
+		if (GM->GetBossMaxHP() > 0)
+        {
+            WaveInfo = FString::Printf(TEXT("Boss %d/%d ｜ 阶段 %d/3"), GM->GetBossHP(), GM->GetBossMaxHP(), GM->GetBossStage());
+            if (GM->GetBossStage() == 3) WaveInfo += GM->IsBossCoreUnlocked() ? TEXT(" ｜ 核心可攻击") : TEXT(" ｜ 击败召唤者以解除保护");
+        }
+        HudLine1->SetText(FText::FromString(FString::Printf(TEXT("%s ｜ %d/%d 波 ｜ %s"),
+            *Core.GetFloorDisplayName(FloorId),Run.WaveIndex,Run.GetWaveCount(),*WaveInfo)));
+        HudLine2->SetText(FText::FromString(FString::Printf(TEXT("生命 %d/%d ｜ 金币 %d ｜ Lv%d"),
+            Run.PlayerHP,Run.GetPlayerMaxHP(),Run.Gold,Run.Level)));
+        if (ExperienceBar) ExperienceBar->SetPercent(FMath::Clamp(float(Run.XP)/FMath::Max(1,Run.GetXPToNextLevel()),0.f,1.f));
+        HudLine3->SetText(FText::FromString(GM->GetActiveSkillStatus()));
+        HudLine3->SetVisibility(GM->GetActiveSkillStatus().IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+        FString SkillStatus = GM->GetWindStatus();
+        if (SkillStatus.IsEmpty()) SkillStatus = GM->GetThunderStatus();
+        if (SkillStatus.IsEmpty()) SkillStatus = GM->GetMachinistStatus();
+        if (const FRiskLineRow* Risk = Run.GetActiveRiskLine())
+        {
+            if (Run.IsRiskWarning())
+                SkillStatus = FString::Printf(TEXT("风险 %.0f/%.0f"),Run.RiskValue,Risk->MaxValue);
+        }
+        HudLine4->SetText(FText::FromString(SkillStatus));
+        HudLine4->SetVisibility(SkillStatus.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 
 		FString Status;
 		FLinearColor StatusColor = ColOk;
@@ -534,14 +641,17 @@ void URougeUIWidget::UpdateHudTexts()
 		}
 		else if (Phase == ERougePhase::Intermission)
 		{
-			Status = FString::Printf(TEXT("下一波 %.1f 秒后开始…"), FMath::Max(0.f, GM->GetIntermissionRemaining()));
+            Status = FString::Printf(TEXT("下一波 %.1f 秒后开始…"), FMath::Max(0.f, GM->GetIntermissionRemaining()));
 			StatusColor = ColWarn;
 		}
-		else if (Phase == ERougePhase::Combat && Run.PendingLevelUps > 0 && Ov == ERougeOverlay::Draft)
-		{
-			Status = FString::Printf(TEXT("还有 %d 次升级待处理"), Run.PendingLevelUps);
-			StatusColor = ColWarn;
-		}
+        if (Ov == ERougeOverlay::None && (Run.PendingLevelUps > 0 || Run.Draft.bActive)
+            && (Phase == ERougePhase::Combat || Phase == ERougePhase::Intermission
+                || Phase == ERougePhase::ShopUnlocked || Phase == ERougePhase::BossCleared))
+        {
+            if (!Status.IsEmpty()) Status += TEXT("\n");
+            Status += FString::Printf(TEXT("升级可用 · 按 Tab 选择（%d）"),Run.PendingLevelUps + (Run.Draft.bActive ? 1 : 0));
+            StatusColor = ColWarn;
+        }
 		HudStatus->SetColorAndOpacity(FSlateColor(StatusColor));
 		HudStatus->SetText(FText::FromString(Status));
 		HudStatus->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -557,7 +667,13 @@ void URougeUIWidget::UpdateHudTexts()
 		HintSlot->SetPosition(bFault ? FVector2D::ZeroVector : FVector2D(0.f, 196.f));
 	}
 	HintBorder->SetBrushColor(bFault ? FLinearColor(.22f,.025f,.008f,.9f) : FLinearColor(0.f,0.f,0.f,.68f));
-	const FString Hint = bFault ? FString::Printf(TEXT("电梯失控  |  %s"), *GM->GetFaultReadout()) : GM->GetHintMessage();
+	FString Hint = bFault ? FString::Printf(TEXT("电梯失控  |  %s"), *GM->GetFaultReadout()) : GM->GetHintMessage();
+	const FString SupportStatus = GM->GetSupportStatus();
+	if (!bFault && !SupportStatus.IsEmpty())
+	{
+		if (!Hint.IsEmpty()) Hint += TEXT("  |  ");
+		Hint += SupportStatus;
+	}
 	if (Hint != CachedHint)
 	{
 		CachedHint = Hint;
@@ -589,6 +705,7 @@ void URougeUIWidget::UpdateHudTexts()
 	SetEdge(RiskEdgeRight);
 
 	UpdateTurretHealthBars();
+    UpdateDuelistLabels();
 }
 
 void URougeUIWidget::UpdateTurretHealthBars()
@@ -648,6 +765,48 @@ void URougeUIWidget::UpdateTurretHealthBars()
 	}
 }
 
+
+void URougeUIWidget::UpdateDuelistLabels()
+{
+    ARougeGameMode* GM = GameMode.Get();
+    APlayerController* PC = GetOwningPlayer();
+    int32 Used = 0;
+    if (GM && PC && GM->GetOverlay() == ERougeOverlay::None && GM->GetPhase() == ERougePhase::Combat)
+    {
+        const float Dpi = FMath::Max(.01f,UWidgetLayoutLibrary::GetViewportScale(this));
+        int32 W=0,H=0; PC->GetViewportSize(W,H);
+        const FLinearColor Colors[] = {
+            FLinearColor(1,.38f,.08f), FLinearColor(.16f,.62f,1),
+            FLinearColor(1,.2f,.13f), FLinearColor(.12f,.9f,.46f),
+            FLinearColor(1,.75f,.12f), FLinearColor(.72f,.34f,1)
+        };
+        for (ARougeEnemy* Enemy : GM->GetActiveEnemies())
+        {
+            if (Used >= DuelistLabelBacks.Num() || !IsValid(Enemy) || !Enemy->IsDuelist() || Enemy->GetHP() <= 0) continue;
+            const FVector Anchor = Enemy->GetDuelistLabelAnchor();
+            const int32 Type = Enemy->GetDuelistArchetype()-1;
+            if (Type < 0 || Type >= 6) continue;
+            FVector Camera; FRotator Rotation; PC->GetPlayerViewPoint(Camera,Rotation);
+            if (FVector::DistSquared(Camera,Anchor) > FMath::Square(3000.f)) continue;
+            FCollisionQueryParams Query; Query.AddIgnoredActor(Enemy);
+            if (GetWorld()->LineTraceTestByObjectType(Camera,Anchor,FCollisionObjectQueryParams(ECC_WorldStatic),Query)) continue;
+            FVector2D Screen;
+            if (!UGameplayStatics::ProjectWorldToScreen(PC,Anchor,Screen) || Screen.X < 0 || Screen.Y < 0 || Screen.X > W || Screen.Y > H) continue;
+            const FName Id(*FString::Printf(TEXT("ARCH_%02d"),Type+1));
+            DuelistLabelNames[Used]->SetText(FText::FromString(GM->GetCore().GetArchetypeDisplayName(Id)));
+            if (DuelistIconTextures.IsValidIndex(Type) && DuelistIconTextures[Type])
+                DuelistLabelImages[Used]->SetBrushFromTexture(DuelistIconTextures[Type], false);
+            DuelistLabelIcons[Used]->SetBrushColor(Colors[Type]*.7f);
+            const float Ratio = FMath::Clamp(float(Enemy->GetHP())/FMath::Max(1,Enemy->GetMaxHP()),0.f,1.f);
+            DuelistLabelFillSizes[Used]->SetWidthOverride(132.f*Ratio);
+            DuelistLabelFills[Used]->SetBrushColor(Ratio < .25f ? FLinearColor(1,.12f,.08f) : Colors[Type]);
+            if (auto* LabelSlot = Cast<UCanvasPanelSlot>(DuelistLabelBacks[Used]->Slot)) LabelSlot->SetPosition(Screen/Dpi);
+            DuelistLabelBacks[Used]->SetVisibility(ESlateVisibility::HitTestInvisible);
+            ++Used;
+        }
+    }
+    for (int32 I=Used; I<DuelistLabelBacks.Num(); ++I) DuelistLabelBacks[I]->SetVisibility(ESlateVisibility::Collapsed);
+}
 void URougeUIWidget::RefreshLibraryPanel()
 {
 	if (!LibraryScroll)
@@ -679,7 +838,7 @@ void URougeUIWidget::RefreshLibraryPanel()
 	AddLine(FString::Printf(TEXT("保底计数：%d/%d ｜ 待处理升级：%d ｜ 增幅器：%d"),
 		Run.PityCounter, Core.Growth.PityInterval, Run.PendingLevelUps, Run.PendingRefreshBoosts), 20, ColDim, false);
 	AddLine(FString::Printf(TEXT("通用独立计数：%d ｜ 被动 %d/%d ｜ 手枪伤害 %d"),
-		Run.GetGenericCount(), Run.GetPassiveCount(), Run.PassiveCap, Run.GetPistolDamage()), 20, ColDim, false);
+		Run.GetGenericCount(), Run.GetPassiveCount(), Run.PassiveCap, Run.GetFinalDamage(Run.GetPistolDamage())), 20, ColDim, false);
 	if (const FRiskLineRow* Risk = Run.GetActiveRiskLine())
 	{
 		AddLine(FString::Printf(TEXT("风险线：%s ｜ 风险 %.0f/%.0f（警告 %.0f，致命 %.0f）"),
@@ -715,40 +874,76 @@ void URougeUIWidget::BuildStarterModal()
 	const FRougeCore& Core = GM->GetCore();
 	const FRougeRun& Run = GM->GetRun();
 
-	AddModalText(TEXT("开局六选一"), 50, ColTitle, 0.f, true);
-	if (!Core.bValid)
-	{
-		AddModalText(TEXT("配置表加载失败：请查看 Output Log"), 30, ColBad, 24.f, true);
-		return;
-	}
-	AddModalText(TEXT("选择 1 个启动技能作为本局初始技能：1 级进库、占 1 格。不可刷新、不可跳过。\n选中后立即开始第 1 波。"), 24, ColText, 12.f, false);
-
-	const TArray<FName> Cands = Run.GetStarterCandidates();
-	for (int32 i = 0; i < Cands.Num() && i < 6; ++i)
-	{
-		const FName SkillId = Cands[i];
-		const FSkillRow* Row = Core.FindSkill(SkillId);
-		const FString ArchName = Row ? Core.GetArchetypeDisplayName(Row->ArchetypeId) : FString();
-		const FString TypeName = (Row && Row->SkillType == ESkillType::Active) ? TEXT("主动") : TEXT("被动");
-		const FString Label = FString::Printf(TEXT("%d 号 ｜ %s ｜ %s ｜ %s · 1 级"),
-			i + 1, *Core.GetSkillDisplayName(SkillId), *ArchName, *TypeName);
-		UButton* Btn = AddModalButton(Label, 27, 860.f, 68.f, true, BtnBlue, i == 0 ? 18.f : 8.f);
-		switch (i)
-		{
-		case 0: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter0); break;
-		case 1: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter1); break;
-		case 2: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter2); break;
-		case 3: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter3); break;
-		case 4: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter4); break;
-		case 5: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnStarter5); break;
-		default: break;
-		}
-	}
-	if (Cands.Num() == 0)
-	{
-		AddModalText(TEXT("没有找到任何启动技能（请检查 DT_Skill 的 IsStarter 列）"), 28, ColBad, 24.f, true);
-	}
-	AddModalText(TEXT("启动技能只用于开局六选一，不会进入普通三选一池。"), 20, ColDim, 18.f, false);
+    AddModalText(TEXT("开局六选一"),38,ColTitle,0.f,true);
+    if (!Core.bValid)
+    {
+        AddModalText(TEXT("配置加载失败"),24,ColBad,12.f,true);
+        return;
+    }
+    AddModalText(TEXT("选择一个启动技能开始战斗"),19,ColText,4.f,true);
+    FVector2D View = UWidgetLayoutLibrary::GetViewportSize(this)
+        / FMath::Max(.01f,UWidgetLayoutLibrary::GetViewportScale(this));
+    // 首次创建界面时视口可能尚未报告尺寸。
+    if (View.X < 400.f || View.Y < 300.f) View = FVector2D(1600.f,900.f);
+    const float PanelWidth = FMath::Clamp(View.X-72.f,200.f,1200.f);
+    const float PanelHeight = FMath::Clamp(View.Y-155.f,80.f,480.f);
+    const float CardWidth = (PanelWidth-36.f)/3.f;
+    auto* Frame = WidgetTree->ConstructWidget<USizeBox>();
+    Frame->SetWidthOverride(PanelWidth);
+    Frame->SetHeightOverride(PanelHeight);
+    auto* Scale = WidgetTree->ConstructWidget<UScaleBox>();
+    Scale->SetStretch(EStretch::ScaleToFit);
+    Scale->SetStretchDirection(EStretchDirection::DownOnly);
+    Frame->SetContent(Scale);
+    auto* Grid = WidgetTree->ConstructWidget<UUniformGridPanel>();
+    Grid->SetSlotPadding(FMargin(5.f));
+    Scale->SetContent(Grid);
+    AddModalWidget(Frame,12.f);
+    const TArray<FName> Cands = Run.GetStarterCandidates();
+    for (int32 I=0; I<Cands.Num() && I<6; ++I)
+    {
+        const FSkillRow* Row = Core.FindSkill(Cands[I]);
+        const FString Arch = Row ? Core.GetArchetypeDisplayName(Row->ArchetypeId) : FString();
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(CardWidth-12.f);
+        Size->SetHeightOverride(220.f);
+        auto* Card = WidgetTree->ConstructWidget<UBorder>();
+        Card->SetBrushColor(FLinearColor(.025f,.055f,.105f,.98f));
+        Card->SetPadding(FMargin(12.f));
+        Size->SetContent(Card);
+        auto* Body = WidgetTree->ConstructWidget<UVerticalBox>();
+        Card->SetContent(Body);
+        auto* Title = MakeText(Arch,23,ColTitle,true);
+        Title->SetWrapTextAt(CardWidth-40.f);
+        Body->AddChildToVerticalBox(Title);
+        auto* Name = MakeText(Core.GetSkillDisplayName(Cands[I]),19,ColText,true);
+        Name->SetWrapTextAt(CardWidth-40.f);
+        Body->AddChildToVerticalBox(Name);
+        FString Summary = Row ? Row->Description : FString();
+        int32 End = INDEX_NONE;
+        if (Summary.FindChar(TCHAR(0x3002),End)) Summary = Summary.Left(End+1);
+        if (Summary.Len() > 40) Summary = Summary.Left(40)+TEXT("…");
+        auto* Desc = MakeText(Summary,16,ColDim,false);
+        Desc->SetWrapTextAt(CardWidth-40.f);
+        Body->AddChildToVerticalBox(Desc);
+        auto* Space = WidgetTree->ConstructWidget<USpacer>();
+        Space->SetSize(FVector2D(1,2));
+        if (auto* S = Body->AddChildToVerticalBox(Space)) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        auto* Btn = MakeButton(TEXT("选择"),18,CardWidth-40.f,34.f,true,BtnBlue);
+        if (Row) Btn->SetToolTipText(FText::FromString(Row->Description));
+        Body->AddChildToVerticalBox(Btn);
+        if (auto* S = Grid->AddChildToUniformGrid(Size,I/3,I%3)) S->SetVerticalAlignment(VAlign_Fill);
+        switch (I)
+        {
+        case 0: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter0); break;
+        case 1: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter1); break;
+        case 2: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter2); break;
+        case 3: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter3); break;
+        case 4: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter4); break;
+        case 5: Btn->OnClicked.AddDynamic(this,&URougeUIWidget::OnStarter5); break;
+        }
+    }
+    if (Cands.IsEmpty()) AddModalText(TEXT("没有可用的启动技能"),22,ColBad,8.f,true);
 }
 
 // =====================================================================
@@ -770,19 +965,18 @@ void URougeUIWidget::BuildDraftModal()
 
 	AddModalText(TEXT("升级！三选一"), 46, ColTitle, 0.f, true);
 
-	const TCHAR* StateName = TEXT("未满");
-	if (Draft.State == ESkillLibraryState::NearFull) { StateName = TEXT("接近满"); }
-	else if (Draft.State == ESkillLibraryState::Full) { StateName = TEXT("已满"); }
-	AddModalText(FString::Printf(TEXT("技能库：%s ｜ 占格 %d/%d（硬上限 %d） ｜ 主动 %d/%d ｜ 本次剩余刷新 %d 次"),
-		StateName, Run.GetSlotsUsed(), Run.LibraryCap, Core.Growth.LibraryCapHard,
-		Run.GetActiveCount(), Run.ActiveCap, Draft.RefreshesLeft), 23, ColText, 10.f, false);
-	if (Draft.State == ESkillLibraryState::Full)
-	{
-		AddModalText(TEXT("技能库已满：选择「替换」时需再指定丢弃一个已有技能（旧技能完全移除、不返还；新技能 1 级进库）。"), 21, ColWarn, 6.f, false);
-	}
-
-	const int32 NumCands = Draft.Candidates.Num();
-	for (int32 i = 0; i < NumCands && i < 3; ++i)
+    AddModalText(FString::Printf(TEXT("技能库 %d/%d · 主动 %d/%d · 刷新 %d 次"),
+        Run.GetSlotsUsed(),Run.LibraryCap,Run.GetActiveCount(),Run.ActiveCap,Draft.RefreshesLeft),
+        19,ColText,8.f,false);
+    if (Draft.State == ESkillLibraryState::Full)
+        AddModalText(TEXT("技能库已满，解锁新技能需要替换已有技能"),18,ColWarn,6.f,false);
+    const float ViewWidth = UWidgetLayoutLibrary::GetViewportSize(this).X / FMath::Max(.01f,UWidgetLayoutLibrary::GetViewportScale(this));
+    const bool bHorizontal = ViewWidth >= 1120.f;
+    UPanelWidget* Cards = bHorizontal ? static_cast<UPanelWidget*>(WidgetTree->ConstructWidget<UHorizontalBox>())
+        : static_cast<UPanelWidget*>(WidgetTree->ConstructWidget<UVerticalBox>());
+    AddModalWidget(Cards,16.f);
+    const int32 NumCands = Draft.Candidates.Num();
+    for (int32 i = 0; i < NumCands && i < 3; ++i)
 	{
 		const FRougeDraftCandidate& Cand = Draft.Candidates[i];
 		const FSkillRow* Row = Core.FindSkill(Cand.SkillId);
@@ -811,20 +1005,69 @@ void URougeUIWidget::BuildDraftModal()
 		{
 			Line1 = FString::Printf(TEXT("%d 号位 ｜ 升级「%s」Lv%d → Lv%d"), i + 1, *Name, Cand.FromLevel, Cand.ToLevel);
 			Line2 = FString::Printf(TEXT("%s · %s · 仍占 1 格"), *ArchName, *TypeName);
-			Bg = BtnGreen;
+			Bg = Cand.ToLevel >= 3 ? BtnGold : BtnGreen;
 		}
 		else
 		{
 			Line1 = FString::Printf(TEXT("%d 号位 ｜ 替换解锁「%s」"), i + 1, *Name);
 			Line2 = FString::Printf(TEXT("%s · %s · 1 级进库（点击后选择要丢弃的技能）"), *ArchName, *TypeName);
-			Bg = BtnGold;
-		}
-		if (Row && !Row->Description.IsEmpty())
-		{
-			Line2 += FString::Printf(TEXT("\n%s"), *Row->Description);
+			Bg = BtnRed;
 		}
 
-		UButton* Btn = AddModalButton(Line1 + TEXT("\n") + Line2, 25, 940.f, 108.f, true, Bg, i == 0 ? 20.f : 10.f);
+        const float CardWidth = bHorizontal ? 348.f : FMath::Clamp(ViewWidth-100.f,200.f,620.f);
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(CardWidth);
+        auto* Card = WidgetTree->ConstructWidget<UBorder>();
+        Card->SetBrushColor(FLinearColor(Bg.R*.13f,Bg.G*.13f,Bg.B*.13f,.98f));
+        Card->SetPadding(FMargin(12.f));
+        Size->SetContent(Card);
+        auto* Body = WidgetTree->ConstructWidget<UVerticalBox>();
+        Card->SetContent(Body);
+        auto AddCardText = [&](const FString& Value, int32 Font, FLinearColor Color, bool Bold)
+        {
+            auto* Label = MakeText(Value,Font,Color,Bold);
+            Label->SetWrapTextAt(CardWidth-32.f);
+            if (auto* S = Body->AddChildToVerticalBox(Label)) S->SetPadding(FMargin(0,0,0,7));
+        };
+        AddCardText(Line1,22,ColTitle,true);
+        AddCardText(Line2,17,ColText,false);
+        if (DraftDetailIds[i] != Cand.SkillId) { DraftDetailIds[i] = Cand.SkillId; bDraftDetails[i] = false; }
+        if (bHorizontal)
+        {
+            auto* Space = WidgetTree->ConstructWidget<USpacer>();
+            Space->SetSize(FVector2D(1,8));
+            if (auto* S = Body->AddChildToVerticalBox(Space)) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        }
+        if (Row && !Row->Description.IsEmpty())
+        {
+            FString Summary = Row->Description;
+            int32 End = INDEX_NONE;
+            if (!bDraftDetails[i])
+            {
+                if (Summary.FindChar(TCHAR(0x3002),End)) Summary = Summary.Left(End+1);
+                if (Summary.Len() > 90) Summary = Summary.Left(90) + TEXT("…");
+            }
+            AddCardText(Summary,18,ColText,false);
+            UButton* Detail = MakeButton(bDraftDetails[i] ? TEXT("收起详情") : TEXT("查看详情"),16,CardWidth-32.f,32.f,true,BtnBlue);
+            Body->AddChildToVerticalBox(Detail);
+            switch (i)
+            {
+            case 0: Detail->OnClicked.AddDynamic(this,&URougeUIWidget::OnDraftDetails0); break;
+            case 1: Detail->OnClicked.AddDynamic(this,&URougeUIWidget::OnDraftDetails1); break;
+            case 2: Detail->OnClicked.AddDynamic(this,&URougeUIWidget::OnDraftDetails2); break;
+            }
+        }
+        else
+        {
+            auto* Space = WidgetTree->ConstructWidget<USpacer>();
+            Space->SetSize(FVector2D(1,32));
+            Body->AddChildToVerticalBox(Space);
+        }
+        UButton* Btn = MakeButton(TEXT("选择"),20,CardWidth-32.f,42.f,true,Bg);
+        Body->AddChildToVerticalBox(Btn);
+        if (auto* S = Cast<UHorizontalBoxSlot>(Cards->AddChild(Size))) S->SetPadding(FMargin(5));
+        else if (auto* VerticalSlot = Cast<UVerticalBoxSlot>(Size->Slot)) VerticalSlot->SetPadding(FMargin(0,5));
+
 		switch (i)
 		{
 		case 0: Btn->OnClicked.AddDynamic(this, &URougeUIWidget::OnDraft0); break;
@@ -849,8 +1092,7 @@ void URougeUIWidget::BuildDraftModal()
 	UButton* RefreshBtn = AddModalButton(RefreshLabel, 26, 420.f, 60.f, bCanRefresh, bCanRefresh ? BtnBlue : BtnGray, 22.f);
 	RefreshBtn->OnClicked.AddDynamic(this, &URougeUIWidget::OnRefreshClicked);
 
-	AddModalText(TEXT("1 主导 · 2 随机 · 3 优先混搭"), 20, ColDim, 18.f, false);
-	AddModalText(TEXT("刷新不会重置保底计数；选中后立即生效并恢复战斗。"), 20, ColDim, 4.f, false);
+    AddModalText(TEXT("选择后恢复战斗"), 17, ColDim, 8.f, false);
 	if (Draft.bPityActive)
 	{
 		AddModalText(FString::Printf(TEXT("★ 本次为保底三选一：1 号位必为「%s」流派专属技能（仍受池/上限/满库规则约束）"),
@@ -930,9 +1172,9 @@ void URougeUIWidget::BuildShopModal()
 	const FRougeRun& Run = GM->GetRun();
 
 	AddModalText(FString::Printf(TEXT("补给商店 · %s"), *Core.GetFloorDisplayName(Run.GetFloorId())), 42, ColTitle, 0.f, true);
-	AddModalText(FString::Printf(TEXT("持有金币：%d ｜ 本店上架 %d 件（同件不重复） ｜ 可锁定 %d 件（下次进店保留，未锁定的离店作废）"),
+	AddModalText(FString::Printf(TEXT("金币 %d · 商品 %d 件 · 可锁定 %d 件"),
 		Run.Gold, Run.ShopStock.Num(), Core.Tuning.ShopLockCount), 23, ColText, 10.f, false);
-	AddModalText(TEXT("每次购买后该商品价格按表上涨；购买次数达到限购后售罄。"), 20, ColDim, 4.f, false);
+    AddModalText(TEXT("锁定商品可在下次进店时保留"),17,ColDim,4.f,false);
 
 	const float StatPct = Core.Tuning.StatBoostPistolDamagePct * 100.f;
 	const int32 NumStock = FMath::Min(Run.ShopStock.Num(), 8);
@@ -953,87 +1195,51 @@ void URougeUIWidget::BuildShopModal()
 		const bool bLocked = Run.IsItemLocked(ItemId);
 		const bool bEnabledCat = FRougeRun::IsCategoryEnabled(Row->Category);
 
-		FString LimitText;
-		if (Row->Category == EShopCategory::Revive)
-		{
-			LimitText = FString::Printf(TEXT("当前持有 %d/%d"), Run.RevivesRemaining, FRougeRun::MaxRevives);
-		}
-		else
-		{
-			LimitText = Limit > 0 ? FString::Printf(TEXT("限购 %d/%d"), Count, Limit)
-				: FString::Printf(TEXT("已购 %d 次 · 不限购"), Count);
-		}
-		FString Line1 = FString::Printf(TEXT("【%d】%s ｜ %d 金币 ｜ %s%s"),
-			i + 1, *Name, Price, *LimitText, bLocked ? TEXT(" ｜ 已锁定") : TEXT(""));
-
-		FString Reason;
-		const bool bCanBuy = Run.CanBuyItem(ItemId, &Reason);
-		FString Line2;
-		FLinearColor Line2Color = ColOk;
-		if (!bEnabledCat)
-		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ 该类别未开放"), *CatName);
-			Line2Color = ColWarn;
-		}
-		else if (bSoldOut)
-		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ 已售罄"), *CatName);
-			Line2Color = ColBad;
-		}
-		else if (!bCanBuy)
-		{
-			Line2 = FString::Printf(TEXT("类别：%s ｜ %s"), *CatName, *Reason);
-			Line2Color = ColBad;
-		}
-		else
-		{
-			switch (Row->Category)
-			{
-			case EShopCategory::RiskMitigation:
-			{
-				float Mitigation = Core.Tuning.RiskMitigationAmount;
-				if (Run.ActiveRiskLineId == FName(TEXT("RISK_03"))) Mitigation = Core.Tuning.FoundryShopCooling;
-				else if (Run.ActiveRiskLineId == FName(TEXT("RISK_02"))) Mitigation = Core.Tuning.ThunderShopVent;
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：风险值 -%.0f（占位，缓解致命线）"), *CatName, Mitigation);
-				break;
-			}
-			case EShopCategory::RefreshTicket:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次升级三选一额外 +1 次刷新（可累加）"), *CatName);
-				break;
-			case EShopCategory::PassiveSlot:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：被动容量 +%d（每局限购 1 次；不绕过满库替换、不破硬上限）"),
-					*CatName, Core.Tuning.PassiveSlotIncrement);
-				break;
-			case EShopCategory::AffixReroll:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：选一条词条重塑、锁定另一条；价格按表递增"), *CatName);
-				break;
-			case EShopCategory::StatBoost:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：手枪伤害 +%.0f%%（占位，可多次叠加）"), *CatName, StatPct);
-				break;
-			case EShopCategory::RefreshBoost:
-				Line2 = FString::Printf(TEXT("类别：%s ｜ 效果：下一次刷新主导权重相对 +%.0f%%，只作用一次"),
-					*CatName, Core.Growth.RefreshDominantBonus * 100.f);
-				break;
-			case EShopCategory::Revive:
-				Line2 = TEXT("补充 1 次重生机会，死亡后从本层电梯重新开始");
-				break;
-			default:
-				Line2 = FString::Printf(TEXT("类别：%s"), *CatName);
-				break;
-			}
-		}
+        FString Reason;
+        const bool bCanBuy = Run.CanBuyItem(ItemId,&Reason);
+        FString Line1 = FString::Printf(TEXT("%s · %d 金币%s"),*Name,Price,bLocked ? TEXT(" · 已锁定") : TEXT(""));
+        FString Effect;
+        switch (Row->Category)
+        {
+        case EShopCategory::RiskMitigation:
+        {
+            float V = Core.Tuning.RiskMitigationAmount;
+            if (Run.ActiveRiskLineId == FName(TEXT("RISK_03"))) V = Core.Tuning.FoundryShopCooling;
+            else if (Run.ActiveRiskLineId == FName(TEXT("RISK_02"))) V = Core.Tuning.ThunderShopVent;
+            Effect = FString::Printf(TEXT("风险值 -%.0f"),V); break;
+        }
+        case EShopCategory::RefreshTicket: Effect = TEXT("下次技能选择刷新 +1"); break;
+        case EShopCategory::PassiveSlot: Effect = FString::Printf(TEXT("被动容量 +%d"),Core.Tuning.PassiveSlotIncrement); break;
+        case EShopCategory::AffixReroll: Effect = TEXT("重塑一条武器词条"); break;
+        case EShopCategory::StatBoost: Effect = FString::Printf(TEXT("所有对敌伤害 +%.0f%%"),StatPct); break;
+        case EShopCategory::RefreshBoost: Effect = FString::Printf(TEXT("下次刷新主导权重 +%.0f%%"),Core.Growth.RefreshDominantBonus*100.f); break;
+        case EShopCategory::Heal: Effect = TEXT("回复 35% 最大生命"); break;
+        case EShopCategory::Revive: Effect = TEXT("重生次数 +1"); break;
+        default: Effect = CatName; break;
+        }
+        FString State = bSoldOut ? TEXT(" · 售罄") : !bCanBuy ? (Price > Run.Gold ? TEXT(" · 金币不足") : TEXT(" · 不可购买")) : TEXT("");
+        if (Limit > 0) State += FString::Printf(TEXT(" · 已购 %d/%d"),Count,Limit);
+        if (!bEnabledCat) State = TEXT(" · 未开放");
+        FString Line2 = Effect + State;
+        FLinearColor Line2Color = bCanBuy ? ColOk : ColDim;
 
 		UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		RowBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 
 		USizeBox* InfoSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-		InfoSize->SetWidthOverride(900.f);
+        const float ViewWidth = UWidgetLayoutLibrary::GetViewportSize(this).X / FMath::Max(.01f,UWidgetLayoutLibrary::GetViewportScale(this));
+        const float InfoWidth = FMath::Clamp(ViewWidth-340.f,180.f,580.f);
+        InfoSize->SetWidthOverride(InfoWidth);
 		UVerticalBox* InfoBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-		if (UVerticalBoxSlot* S = InfoBox->AddChildToVerticalBox(MakeText(Line1, 24, ColText, true)))
+        auto* Title = MakeText(Line1,21,ColText,true);
+        Title->SetWrapTextAt(InfoWidth-8.f);
+        auto* Detail = MakeText(Line2,17,Line2Color,false);
+        Detail->SetWrapTextAt(InfoWidth-8.f);
+        if (UVerticalBoxSlot* S = InfoBox->AddChildToVerticalBox(Title))
 		{
 			S->SetHorizontalAlignment(HAlign_Left);
 		}
-		if (UVerticalBoxSlot* S = InfoBox->AddChildToVerticalBox(MakeText(Line2, 20, Line2Color, false)))
+		if (UVerticalBoxSlot* S = InfoBox->AddChildToVerticalBox(Detail))
 		{
 			S->SetHorizontalAlignment(HAlign_Left);
 			S->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
@@ -1046,7 +1252,7 @@ void URougeUIWidget::BuildShopModal()
 		}
 
 		const FString BuyLabel = bCanBuy ? FString::Printf(TEXT("购买 %d 金币"), Price) : FString(TEXT("不可购买"));
-		UButton* BuyBtn = MakeButton(BuyLabel, 22, 210.f, 58.f, bCanBuy, bCanBuy ? BtnGreen : BtnGray);
+		UButton* BuyBtn = MakeButton(BuyLabel, 17, 116.f, 48.f, bCanBuy, bCanBuy ? BtnGreen : BtnGray);
 		if (UHorizontalBoxSlot* S = RowBox->AddChildToHorizontalBox(BuyBtn))
 		{
 			S->SetVerticalAlignment(VAlign_Center);
@@ -1065,7 +1271,7 @@ void URougeUIWidget::BuildShopModal()
 		}
 
 		const FString LockLabel = bLocked ? FString(TEXT("已锁定·解锁")) : FString(TEXT("锁定"));
-		UButton* LockBtn = MakeButton(LockLabel, 22, 170.f, 58.f, !bSoldOut, bLocked ? BtnGold : BtnBlue);
+		UButton* LockBtn = MakeButton(LockLabel, 17, 92.f, 48.f, !bSoldOut, bLocked ? BtnGold : BtnBlue);
 		if (UHorizontalBoxSlot* S = RowBox->AddChildToHorizontalBox(LockBtn))
 		{
 			S->SetVerticalAlignment(VAlign_Center);
@@ -1084,7 +1290,11 @@ void URougeUIWidget::BuildShopModal()
 		default: break;
 		}
 
-		AddModalWidget(RowBox, 7.f);
+        auto* ProductCard = WidgetTree->ConstructWidget<UBorder>();
+        ProductCard->SetBrushColor(FLinearColor(.035f,.055f,.085f,.96f));
+        ProductCard->SetPadding(FMargin(12.f,8.f));
+        ProductCard->SetContent(RowBox);
+        AddModalWidget(ProductCard,7.f);
 	}
 
 	if (!GM->GetShopMessage().IsEmpty())
@@ -1140,7 +1350,7 @@ void URougeUIWidget::BuildShopModal()
 		}
 		AddModalWidget(BtnRow, 18.f);
 
-		AddModalText(FString::Printf(TEXT("词条概率（占位概率表）：普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%；风险线激活时缓解品稳定上架。"),
+		AddModalText(FString::Printf(TEXT("词条概率 · 普通 %.0f%% / 稀有 %.0f%% / 史诗 %.0f%%；风险线激活时缓解品稳定上架。"),
 			Core.Tuning.AffixCommonChance * 100.f, Core.Tuning.AffixRareChance * 100.f,
 			Core.Tuning.AffixEpicChance * 100.f), 19, ColDim, 14.f, false);
 	}
@@ -1343,3 +1553,7 @@ ROUGE_UI_FORWARD(OnAffixBackClicked, UI_AffixRerollBack)
 
 #undef ROUGE_UI_FORWARD
 #undef ROUGE_UI_FORWARD_IDX
+
+void URougeUIWidget::OnDraftDetails0() { bDraftDetails[0] = !bDraftDetails[0]; RefreshUI(); }
+void URougeUIWidget::OnDraftDetails1() { bDraftDetails[1] = !bDraftDetails[1]; RefreshUI(); }
+void URougeUIWidget::OnDraftDetails2() { bDraftDetails[2] = !bDraftDetails[2]; RefreshUI(); }

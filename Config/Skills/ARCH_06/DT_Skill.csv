@@ -1,9 +1,9 @@
 RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
-SKILL_06_00,AK 突击步枪,ARCH_06,Active,3,True,False,False,False,None,切换到 AK 突击步枪：单发伤害中等（0.2 倍手枪伤害）、射速 600 发/分钟，主弹夹与备用弹夹各 30 发，备用弹夹随时间回复，按 R 换弹（1.3 秒，随枪械等级加快）；可同时持有三把枪，按 1 切回手枪。伤害随手枪最终伤害等比例提升。2级弹容提升；3级射速提升。,,,,False
+SKILL_06_00,AK 突击步枪,ARCH_06,Active,3,True,False,False,False,None,切换到 AK 突击步枪：单发伤害中等（0.26 倍手枪伤害）、射速 600 发/分钟，主弹夹与备用弹夹各 30 发，备用弹夹随时间回复，按 R 换弹（1.3 秒，随枪械等级加快）；可同时持有三把枪，按 1 切回手枪。伤害随手枪最终伤害等比例提升。2级弹容提升；3级射速提升。,,,,False
 SKILL_06_01,AA12 霰弹枪,ARCH_06,Active,3,False,True,False,False,None,切换到 AA12 霰弹枪：每次开火射出 6 颗低伤害弹丸（每颗 0.15 倍手枪伤害），射速 260 发/分钟，主弹夹与备用弹夹各 12 发，备用弹夹随时间回复，按 R 换弹（1.3 秒，随枪械等级加快）。2级、3级增加每次开火的弹丸数。,SKILL_06_00,,,True
 SKILL_06_02,AWP 狙击枪,ARCH_06,Active,3,False,True,False,False,None,切换到 AWP 狙击枪：单发高伤害（2.25 倍手枪伤害）、射速 50 发/分钟，主弹夹与备用弹夹各 5 发，备用弹夹随时间回复，按 R 换弹（1.3 秒，随枪械等级加快）；子弹可贯穿沿途敌人，每穿过一个敌人伤害减少 20%，最多贯穿 5 个目标。2级贯穿衰减降低；3级弹容与回复速度提升。,SKILL_06_00,,,True
-WM_TWIN,双头弹,ARCH_06,Passive,3,False,True,False,False,None,枪械开火有概率额外射出一发子弹（AA12 额外射出一整发霰弹，按当前弹丸数），额外消耗 1 发弹药；额外子弹独立散布、独立暴击与独立溅射。1/2/3 级触发概率 15%/25%/35%。,,,,True
-WM_RAPID,快速射击,ARCH_06,Passive,3,False,True,False,False,None,三把枪的射速提升 15%/30%/45%（缩短开火间隔，不增加弹药回复速度与弹容）。,,,,True
-WM_SPLASH,爆炸弹头,ARCH_06,Passive,3,False,True,False,False,None,子弹命中首个目标时产生溅射爆炸，对半径 140/170/200 内其余敌人造成该次命中最终伤害 30%/40%/50% 的伤害；每发子弹最多触发一次溅射（AA12 一整发霰弹只爆一次，AWP 贯穿只在首个命中点爆，双头弹两发各一次），主目标不吃自身溅射，溅射不暴击、不连锁触发。,,,,True
+WM_TWIN,双头弹,ARCH_06,Passive,3,False,True,False,False,None,枪械开火有概率额外射出一发子弹（AA12 额外射出一整发霰弹，按当前弹丸数），额外消耗 1 发弹药；额外子弹独立散布、独立暴击与独立溅射。1/2/3 级触发概率 12%/18%/25%。,,,,True
+WM_RAPID,快速射击,ARCH_06,Passive,3,False,True,False,False,None,三把枪的射速提升 10%/20%/30%（缩短开火间隔，不增加弹药回复速度与弹容）。,,,,True
+WM_SPLASH,爆炸弹头,ARCH_06,Passive,3,False,True,False,False,None,子弹命中首个目标时产生溅射爆炸，对半径 140/170/200 内其余敌人造成该次命中最终伤害 25%/35%/40% 的伤害；每发子弹最多触发一次溅射（AA12 一整发霰弹只爆一次，AWP 贯穿只在首个命中点爆，双头弹两发各一次），主目标不吃自身溅射，溅射不暴击、不连锁触发。,,,,True
 WM_CRIT,心流,ARCH_06,Passive,3,False,True,False,False,None,枪械子弹有 10%/18%/26% 概率暴击造成 1.5 倍伤害；AA12 逐颗弹丸判定，AWP 整发判定（贯穿的所有目标共用这次暴击结果）。,,,,True
-WM_AMMO,弹药回收,ARCH_06,Passive,3,False,True,False,False,None,用枪械击杀敌人时立即为当前武器主弹夹回复 1 发弹药（一次开火最多计 1 次击杀，AWP 一穿多杀按 1 个算，主弹夹已满不溢出到备用弹夹）；2级额外使全部枪械备用弹夹回复速度 +15%；3级每次回复 2 发。,,,,True
+WM_AMMO,弹药回收,ARCH_06,Passive,3,False,True,False,False,None,用枪械击杀敌人时立即为当前武器主弹夹回复 1 发弹药（一次开火最多计 1 次击杀，AWP 一穿多杀按 1 个算，主弹夹已满不溢出到备用弹夹）；2级额外使全部枪械备用弹夹回复速度 +15%；3级备用弹夹回复速度提高至 +30%，击杀始终回复 1 发。,,,,True

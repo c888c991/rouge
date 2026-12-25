@@ -76,8 +76,8 @@ FString ARougeGameMode::GetActiveSkillStatus() const
 		Status += FRougeRun::GetActiveKeyName(Slot);
 		if (SkillId.IsNone())
 		{
-			Status += TEXT(" 空");
-			continue;
+            Status += TEXT(" —");
+            continue;
 		}
 		const int32 FoundryIndex = GetFoundrySkillIndex(SkillId);
 		float Cooldown = FoundryIndex == INDEX_NONE ? ActiveCooldowns.FindRef(SkillId) : FoundryCooldowns[FoundryIndex];
@@ -87,7 +87,7 @@ FString ARougeGameMode::GetActiveSkillStatus() const
 			Cooldown = ThunderCooldowns[Index];
 		if (const int32 Index = ImportedSkillIndex(SkillId, MachinistActives); Index != INDEX_NONE)
 			Cooldown = Index == 2 ? MachinistOverheatTime : MachinistCooldowns[Index];
-		Status += FString::Printf(TEXT(" %s Lv%d %s"), *Core.GetSkillDisplayName(SkillId), Run.GetSkillLevel(SkillId),
+		Status += FString::Printf(TEXT(" %s %s"), *Core.GetSkillDisplayName(SkillId),
 			Cooldown > 0.f ? *FString::Printf(TEXT("%d秒"), FMath::CeilToInt(Cooldown)) : TEXT("就绪"));
 	}
 	return Status;

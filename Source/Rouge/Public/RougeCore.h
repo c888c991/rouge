@@ -165,7 +165,7 @@ public:
 	int32 PendingLevelUps = 0;
 	/** 保底计数：每次升级 +1，刷新不重置；达到 PityInterval 触发保底候选后清零 */
 	int32 PityCounter = 0;
-	/** 已购买的「基础数值提升」次数（占位效果：手枪伤害 +StatBoostPistolDamagePct/次） */
+	/** 已购买的「基础数值提升」次数（所有对敌伤害 +StatBoostPistolDamagePct/次） */
 	int32 StatBoostCount = 0;
 	/** 已购买、待下一次升级三选一附加的额外刷新次数（技能刷新券，可累加） */
 	int32 PendingBonusRefreshes = 0;
@@ -279,8 +279,11 @@ public:
 	/** 重塑一条词条；另一条自动锁定；被锁定的词条不可重塑 */
 	bool RerollAffix(EWeaponTarget Weapon, int32 Slot, FString* OutError = nullptr);
 	bool ToggleAffixLock(EWeaponTarget Weapon, int32 Slot, FString* OutError = nullptr);
-	/** 手枪实际伤害：基础 ×(1 + 基础数值提升 + 武器改造 + 词条加成) */
+	/** 手枪实际伤害：基础 ×(1 + 武器改造 + 词条加成)，商店增益在最终伤害计算 */
 	int32 GetPistolDamage() const;
+	/** 商店全伤害增益，统一在敌人扣血前结算一次。 */
+	float GetDamageMultiplier() const;
+	int32 GetFinalDamage(int32 Damage) const;
 	/** 小刀占位伤害（M4 挥砍接入后使用） */
 	int32 GetKnifeDamage() const;
 

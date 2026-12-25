@@ -35,7 +35,7 @@ EXPECTED_COLUMNS = {
     ],
     "DT_Wave.csv": [
         "RowName", "FloorId", "WaveIndex", "EnemyCount", "EliteCount",
-        "EliteChance", "SpawnGroup", "GoldDropChance",
+        "EliteChance", "SpawnGroup", "GoldDropChance", "ArcherCount", "BulwarkCount", "SupportCount",
     ],
     "DT_ShopItem.csv": [
         "RowName", "DisplayName", "Category", "Price",
@@ -163,7 +163,7 @@ EXPECTED_COLUMNS["DT_GreyboxTuning.csv"] += THUNDER_FLOAT_COLUMNS + THUNDER_INT_
 ENUMS = {
     "SkillType": {"Active", "Passive"},
     "WeaponTarget": {"None", "Pistol", "Knife", "Secondary", "Consumable"},
-    "Category": {"RiskMitigation", "RefreshTicket", "PassiveSlot", "AffixReroll", "StatBoost", "RefreshBoost", "Revive"},
+    "Category": {"RiskMitigation", "RefreshTicket", "PassiveSlot", "AffixReroll", "StatBoost", "RefreshBoost", "Revive", "Heal"},
 }
 
 errors = []
@@ -367,8 +367,8 @@ def check_floor(rows, wave_rows):
                 err(f"Boss 层 {name} 的波数应为 1，当前 {wave_count}")
             if name == "F05" and (shop or pre_shop or evac):
                 err(f"地下 Boss 层 {name} 不应配置楼顶撤离或商店")
-        elif wave_count != 3:
-            err(f"普通层 {name} 的波数必须是 3，当前 {wave_count}")
+        elif wave_count != 4:
+            err(f"普通层 {name} 的波数必须是 4，当前 {wave_count}")
         if not is_boss and not shop and not pre_shop:
             err(f"楼层 {name} 没有配置任何商店")
     if boss_count != 1:

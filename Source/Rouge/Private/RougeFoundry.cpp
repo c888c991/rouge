@@ -114,7 +114,7 @@ bool ARougeGameMode::DetonateHeat(ARougeEnemy* Enemy, bool bFromKnife, int32 Dir
 		return true;
 	}
 	if (Feedback) Feedback->HeatBurst(Center, Radius);
-	bKill = Enemy->GetHP() <= DirectDamage + Bonus;
+	bKill = Enemy->GetHP() <= Enemy->GetDamageForHit(DirectDamage + Bonus);
 	Enemy->ApplyHit(DirectDamage + Bonus, FVector::ZeroVector);
 
 	for (ARougeEnemy* Other : Neighbors)

@@ -1645,7 +1645,10 @@ int32 FRougeRun::GetWeaponModLevel(EWeaponTarget Weapon) const
 	for (const FRougeOwnedSkill& Owned : Library)
 	{
 		const FSkillRow* Row = Core->FindSkill(Owned.SkillId);
-		if (Row && Row->WeaponTarget == Weapon && Owned.SkillId != FName(TEXT("RF_PISTOL")) && Owned.SkillId != FName(TEXT("RF_KNIFE")))
+		// 专用技能只在明确含有武器成长时增加基础武器伤害。
+		const bool bDamageMod = Row && (Row->ArchetypeId == FName(TEXT("ARCH_GENERIC"))
+			|| Owned.SkillId == FName(TEXT("SKILL_01_02")) || Owned.SkillId == FName(TEXT("WS_PISTOL")));
+		if (bDamageMod && Row->WeaponTarget == Weapon)
 		{
 			Sum += Owned.Level;
 		}
@@ -1759,13 +1762,24 @@ int32 FRougeRun::GetPistolDamage() const
 		return 1;
 	}
 	float Mult = 1.f
-		+ Core->Tuning.StatBoostPistolDamagePct * StatBoostCount
 		+ Core->Tuning.WeaponModPistolDamagePct * GetWeaponModLevel(EWeaponTarget::Pistol);
 	for (const FRougeAffix& A : PistolAffixes)
 	{
 		Mult += A.StatPct;
 	}
 	return FMath::Max(1, FMath::RoundToInt(Core->Tuning.PistolDamage * Mult));
+}
+
+float FRougeRun::GetDamageMultiplier() const
+{
+	if (!Core) return 1.f;
+	const int32 GenericDamageLevel = GetSkillLevel(FName(TEXT("SKILL_GEN_01")));
+	return 1.f + Core->Tuning.StatBoostPistolDamagePct * StatBoostCount + 0.05f * GenericDamageLevel;
+}
+
+int32 FRougeRun::GetFinalDamage(int32 Damage) const
+{
+	return Damage > 0 ? FMath::RoundToInt(Damage * GetDamageMultiplier()) : Damage;
 }
 
 int32 FRougeRun::GetKnifeDamage() const
@@ -1917,7 +1931,8 @@ bool FRougeRun::IsCategoryEnabled(EShopCategory Category)
 		|| Category == EShopCategory::AffixReroll
 		|| Category == EShopCategory::StatBoost
 		|| Category == EShopCategory::RefreshBoost
-		|| Category == EShopCategory::Revive;
+		|| Category == EShopCategory::Revive
+		|| Category == EShopCategory::Heal;
 }
 
 bool FRougeRun::HasWeaponForShopItem(FName ItemId) const
@@ -1963,7 +1978,11 @@ bool FRougeRun::CanItemAppearInStock(FName ItemId) const
 		return false;
 	}
 	// 缓解品只在风险线激活后上架（购买后才有可降的风险值）
-	if (Row->Category == EShopCategory::RiskMitigation && !IsRiskLineActive())
+	if (Row->Category == EShopCategory::RiskMitigation && (!IsRiskLineActive() || GetActiveRiskLine()->MitigationShopItemId != ItemId))
+	{
+		return false;
+	}
+	if (Row->Category == EShopCategory::Heal && PlayerHP >= GetPlayerMaxHP())
 	{
 		return false;
 	}
@@ -2043,9 +2062,9 @@ bool FRougeRun::CanBuyItem(FName ItemId, FString* OutReason) const
 	{
 		return Fail(TEXT("已达限购次数"));
 	}
-	if (Row->Category == EShopCategory::RiskMitigation && !IsRiskLineActive())
+	if (Row->Category == EShopCategory::RiskMitigation && (!IsRiskLineActive() || GetActiveRiskLine()->MitigationShopItemId != ItemId))
 	{
-		return Fail(TEXT("当前没有激活的致命风险线"));
+		return Fail(TEXT("当前风险线不适用此商品"));
 	}
 	if (Row->Category == EShopCategory::PassiveSlot && LibraryCap >= GetPassiveCapHard())
 	{
@@ -2054,6 +2073,10 @@ bool FRougeRun::CanBuyItem(FName ItemId, FString* OutReason) const
 	if (Row->Category == EShopCategory::Revive && (!bRevivesEnabled || RevivesRemaining >= MaxRevives))
 	{
 		return Fail(TEXT("重生机会已满或本关不可补购"));
+	}
+	if (Row->Category == EShopCategory::Heal && PlayerHP >= GetPlayerMaxHP())
+	{
+		return Fail(TEXT("当前生命已满"));
 	}
 	const int32 Price = GetItemPrice(ItemId);
 	if (Gold < Price)
@@ -2103,6 +2126,13 @@ void FRougeRun::OpenShop()
 			ShopStock.Add(Id);
 			break;
 		}
+	}
+
+	// 全伤害强化为所有构筑保留购买机会。
+	const FName DamageItem(TEXT("SHOP_STAT_MAXHP"));
+	if (CanItemAppearInStock(DamageItem) && !ShopStock.Contains(DamageItem) && ShopStock.Num() < Core->Tuning.ShopStockCount)
+	{
+		ShopStock.Add(DamageItem);
 	}
 
 	// 其余候选：按 StockWeight 加权、不放回抽取
@@ -2179,7 +2209,7 @@ bool FRougeRun::BuyItem(FName ItemId, FString* OutReason)
 		PendingAffixWeapon = GetWeaponForShopItem(ItemId);
 		break;
 	case EShopCategory::StatBoost:
-		// 占位：+StatBoostPistolDamagePct 手枪伤害（加算，见 GetPistolDamage）
+		// 所有对敌伤害在最终扣血时统一增加。
 		StatBoostCount += 1;
 		break;
 	case EShopCategory::RefreshBoost:
@@ -2188,6 +2218,9 @@ bool FRougeRun::BuyItem(FName ItemId, FString* OutReason)
 		break;
 	case EShopCategory::Revive:
 		++RevivesRemaining;
+		break;
+	case EShopCategory::Heal:
+		PlayerHP = FMath::Min(GetPlayerMaxHP(), PlayerHP + FMath::RoundToInt(GetPlayerMaxHP() * 0.35f));
 		break;
 	default:
 		break;

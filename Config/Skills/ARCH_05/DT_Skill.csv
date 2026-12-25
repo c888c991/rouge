@@ -1,9 +1,9 @@
 RowName,DisplayName,ArchetypeId,SkillType,MaxLevel,IsStarter,InNormalPool,GrantsLethalRisk,IsExternalVersion,WeaponTarget,Description,RequiredAnySkills,RequiredRiskArchetype,ExclusiveGroup,PityEligible
-SKILL_05_00,架设炮台,ARCH_05,Active,3,True,False,False,False,None,在准星落点部署哨戒炮台，自动射击最近可见敌人；炮台不会随时间消失，可承受约3次敌人攻击（仅部分敌人会转火炮台），头顶显示血条，同时最多1座。2级射程提升；3级可同时部署2座。,,,,False
-SKILL_05_01,火力支援,ARCH_05,Active,3,False,True,False,False,None,部署迫击炮台，周期轰击并造成范围伤害（不受超频核心的射速与伤害加成影响）；可承受约5次敌人攻击（仅部分敌人会转火炮台），头顶显示血条。2级范围与伤害提升；3级优先炮击带信标目标，命中带信标目标时增伤并停顿。,SKILL_05_00|SKILL_05_02,,,True
+SKILL_05_00,架设炮台,ARCH_05,Active,3,True,False,False,False,None,在准星落点部署哨戒炮台，自动射击最近可见敌人；炮台不会随时间消失，可承受约3次敌人攻击（仅部分敌人会转火炮台），头顶显示血条，同时最多1座。2级射程提升；3级可同时部署2座。 单发伤害6，射击间隔0.55秒。,,,,False
+SKILL_05_01,火力支援,ARCH_05,Active,3,False,True,False,False,None,部署迫击炮台，周期轰击并造成范围伤害（不受超频核心的射速与伤害加成影响）；可承受约5次敌人攻击（仅部分敌人会转火炮台），头顶显示血条。2级范围与伤害提升；3级优先炮击带信标目标，命中带信标目标时增伤并停顿。 基础炮击伤害18，2/3级24，间隔3秒。,SKILL_05_00|SKILL_05_02,,,True
 SKILL_05_02,信标刀,ARCH_05,Passive,3,False,True,False,False,Knife,小刀直击给敌人打上信标，炮台优先攻击信标目标并对其增伤。2级信标持续更久；3级小刀击杀带信标目标时转移信标。,,,,False
-MM_TRACER,曳光弹,ARCH_05,Passive,3,False,True,False,False,Pistol,手枪直击炮台当前锁定的敌人时令该炮台追加一次射击。2级追加射击伤害提高；3级目标带信标时改为全部炮台各追加一次。,,,,False
+MM_TRACER,曳光弹,ARCH_05,Passive,3,False,True,False,False,Pistol,手枪直击炮台当前锁定的敌人时令该炮台追加一次射击。2级追加射击伤害提高；3级目标带信标时改为全部炮台各追加一次。 追加射击内部冷却3秒。2/3级哨戒追加射击倍率1.25。,,,,False
 MM_SCRAP,回收协议,ARCH_05,Passive,3,False,True,False,False,None,炮台被替换或被敌人打掉时原地爆炸。2级爆炸范围与伤害提高；3级爆炸为命中的敌人打上3秒信标。,,,,True
-MM_CORE,超频核心,ARCH_05,Active,3,False,True,False,False,None,进入超频：哨戒炮台射速与伤害提高（火力支援迫击炮不受影响），持续数秒；超频结束时在场的哨戒炮台各自进入过热保护（新部署炮台不受影响）。升级提高超频强度并缩短过热保护时间。,SKILL_05_00|SKILL_05_01,,,True
+MM_CORE,超频核心,ARCH_05,Active,3,False,True,False,False,None,进入超频：哨戒炮台射速与伤害提高（火力支援迫击炮不受影响），持续数秒；超频结束时在场的哨戒炮台各自进入过热保护（新部署炮台不受影响）。升级提高超频强度并缩短过热保护时间。 1/2/3级射速增益50%/60%/70%，伤害增益35%/45%/55%。,SKILL_05_00|SKILL_05_01,,,True
 MM_CRIT,精准射击,ARCH_05,Passive,3,False,True,False,False,None,炮台与爆炸伤害有概率暴击。2级、3级提高暴击率。,,,,True
 MM_OVERFILL,过量填充,ARCH_05,Passive,3,False,True,False,False,None,仅对火力支援迫击炮生效：每第 4/3/2 次炮击变为过量填充炮击，炮击半径中/中/大幅增加，伤害与眩晕时间小/中/中幅度增加。,SKILL_05_01,,,True

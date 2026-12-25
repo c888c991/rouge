@@ -43,7 +43,8 @@ enum class EShopCategory : uint8
 	AffixReroll UMETA(DisplayName = "武器词条重塑"),
 	StatBoost UMETA(DisplayName = "基础数值提升"),
 	RefreshBoost UMETA(DisplayName = "刷新倾向增幅器"),
-	Revive UMETA(DisplayName = "重生机会")
+	Revive UMETA(DisplayName = "重生机会"),
+	Heal UMETA(DisplayName = "医疗补给")
 };
 
 /** 技能库三态 */
@@ -215,7 +216,7 @@ struct FFloorRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FText DisplayName;
 
-	/** 普通层固定 3 波；Boss 层允许覆盖 */
+	/** 普通层 4 波，Boss 层 1 波 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 WaveCount = 3;
 
@@ -247,6 +248,15 @@ struct FFloorRow : public FTableRowBase
 	FName ShopPoolId;
 };
 
+UENUM(BlueprintType)
+enum class ERougeEnemyKind : uint8
+{
+    Melee,
+    Archer,
+    Bulwark,
+    Support
+};
+
 /** DT_Wave：每层波次配置 */
 USTRUCT(BlueprintType)
 struct FWaveRow : public FTableRowBase
@@ -265,6 +275,15 @@ struct FWaveRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	int32 EliteCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 ArcherCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 BulwarkCount = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly)
+    int32 SupportCount = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float EliteChance = 0.f;
@@ -688,17 +707,17 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryMarkDurationUpgraded = 8.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryStarterCooldown = 12.0f;
+	float FoundryStarterCooldown = 8.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryPulseCooldown = 10.0f;
+	float FoundryPulseCooldown = 8.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryCoolCooldown = 15.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryBurstRadius = 180.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryBurstDamage = 12.0f;
+	float FoundryBurstDamage = 26.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryStarterBonus = 0.2f;
+	float FoundryStarterBonus = 0.75f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryHeatPerBurst = 15.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -718,9 +737,9 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryChainRadiusUpgraded = 320.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryFurnaceBonusDamage = 8.0f;
+	float FoundryFurnaceBonusDamage = 14.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float FoundryExternalBonusDamage = 6.0f;
+	float FoundryExternalBonusDamage = 10.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float FoundryFuseSuppression = 8.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -748,9 +767,9 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindKnifeDamagePer10Pct = 0.03f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindSlashDamagePct = 0.70f;
+	float WindSlashDamagePct = 0.90f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindSlashDamagePctUp = 1.00f;
+	float WindSlashDamagePctUp = 1.25f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindSlashLength = 600.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -772,15 +791,15 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindSlashWindCapUp = 18.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindSlashKillHeal = 5.f;
+	float WindSlashKillHeal = 4.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindStepDistance = 450.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindStepDistanceUp = 550.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindStepDamagePct = 0.60f;
+	float WindStepDamagePct = 0.75f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindStepDamagePctUp = 0.90f;
+	float WindStepDamagePctUp = 1.10f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindStepCooldown = 8.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -802,9 +821,9 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindTempestRadiusUp = 320.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindTempestDamagePct = 0.80f;
+	float WindTempestDamagePct = 1.00f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindTempestDamagePctUp = 1.00f;
+	float WindTempestDamagePctUp = 1.30f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindTempestBonusPer10Pct = 0.06f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -842,7 +861,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindBodyMaxHpPct2 = 0.35f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindBodyMaxHpPct3 = 0.50f;
+	float WindBodyMaxHpPct3 = 0.40f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindBodyKnifePct1 = 0.12f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -870,7 +889,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindComboSplashPct = 0.50f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindComboHeal = 4.f;
+	float WindComboHeal = 2.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindComboRefund = 1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -880,7 +899,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindGuardCapPct1 = 0.16f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float WindGuardCapPct2 = 0.24f;
+	float WindGuardCapPct2 = 0.20f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float WindGuardWindPerProc = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -923,17 +942,17 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderChargeDuration = 6.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderDetonatePerStackPct = 0.20f;
+	float ThunderDetonatePerStackPct = 0.25f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderChainRange = 250.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderChainDecay = 0.50f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderStrikeDamagePct = 0.60f;
+	float ThunderStrikeDamagePct = 0.75f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderStrikeDamagePctUp = 0.80f;
+	float ThunderStrikeDamagePctUp = 0.95f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderStrikeDamagePctMax = 1.00f;
+	float ThunderStrikeDamagePctMax = 1.15f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderStrikeRange = 1200.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -951,9 +970,9 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderRingRadiusUp = 450.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderRingDamagePct = 0.80f;
+	float ThunderRingDamagePct = 0.90f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderRingDamagePctUp = 1.00f;
+	float ThunderRingDamagePctUp = 1.10f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderRingCooldown = 12.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -977,7 +996,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderPistolMarkedBonusPct = 0.20f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ThunderChainDecayUp = 0.75f;
+	float ThunderChainDecayUp = 0.65f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	float ThunderScatterRadius = 200.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
@@ -1095,7 +1114,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistDeployRange = 700.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretCooldown = 12.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretInterval = 0.55f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretDamage = 8.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretDamage = 6.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretRange = 1400.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretRangeLv2 = 1800.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistBeaconDuration = 6.0f;
@@ -1103,19 +1122,19 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistBeaconBonus = 0.2f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistBeaconTransferRadius = 800.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportCooldown = 16.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportInterval = 1.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportInterval = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportRange = 1800.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportRadius = 160.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportRadiusLv2 = 220.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportDamage = 22.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportDamageLv2 = 28.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportDamage = 18.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportDamageLv2 = 24.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportSplashRatio = 0.6f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportLv3Bonus = 1.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportLv3RadiusBonus = 0.4f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportLv3Stun = 0.35f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTracerCooldown = 1.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTracerCooldown = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTracerDamageRatio = 1.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTracerDamageRatioLv2 = 1.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTracerDamageRatioLv2 = 1.25f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistScrapRadius = 180.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistScrapRadiusLv2 = 240.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistScrapDamage = 14.0f;
@@ -1125,12 +1144,12 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistTurretMaxHits = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistSupportMaxHits = 5.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MachinistTurretMaxAttackers = 2;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv1 = 1.5f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv2 = 1.5f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv3 = 1.5f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv1 = 0.6f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv2 = 0.8f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv3 = 1.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv1 = 0.50f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv2 = 0.60f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreRateBonusLv3 = 0.70f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv1 = 0.35f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv2 = 0.45f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDamageBonusLv3 = 0.55f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDurationLv1 = 6.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDurationLv2 = 7.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistCoreDurationLv3 = 8.0f;
@@ -1156,12 +1175,12 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MachinistOverfillStunLv3 = 0.8f;
 	// ---- M5.5 ARCH_06 武器大师（三把枪 + 五个被动）调参列，顺序与 CSV 末尾一致 ----
 	// AK（Q，主动 0）：倍率 = 每发伤害 / 当前手枪最终伤害
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkDamageRatio = 0.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkDamageRatio = 0.26f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkFireInterval = 0.1f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkFireIntervalLv3 = 0.09f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMAkAmmoCap = 30;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMAkAmmoCapLv2 = 36;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkRegenInterval = 0.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkRegenInterval = 0.32f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkSpread = 1.3f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAkRange = 3000.0f;
 	// AA12（F，主动 1）：每颗弹丸伤害倍率、弹丸数、等
@@ -1187,20 +1206,20 @@ struct FGreyboxTuningRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMAwpPierceFalloffLv2 = 0.15f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMAwpMaxTargets = 5;
 	// 被动「双头弹」：概率额外射出一发子弹
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv1 = 0.15f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv2 = 0.25f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv3 = 0.35f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv1 = 0.12f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv2 = 0.18f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMTwinChanceLv3 = 0.25f;
 	// 被动「快速射击」：射速提升（缩短开火间隔）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv1 = 0.15f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv2 = 0.30f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv3 = 0.45f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv1 = 0.10f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv2 = 0.20f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRapidBonusLv3 = 0.30f;
 	// 被动「爆炸弹头」：命中首个目标处溅射（每发最多一次）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRadiusLv1 = 140.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRadiusLv2 = 170.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRadiusLv3 = 200.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv1 = 0.3f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv2 = 0.4f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv3 = 0.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv1 = 0.25f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv2 = 0.35f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMSplashRatioLv3 = 0.40f;
 	// 被动「心流」：暴击
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMCritChanceLv1 = 0.10f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMCritChanceLv2 = 0.18f;
@@ -1209,7 +1228,7 @@ struct FGreyboxTuningRow : public FTableRowBase
 	// 被动「弹药回收」：击杀返弹（每次开火最多一次）与回复加速
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMRefundAmountLv1 = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMRefundAmountLv2 = 1;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMRefundAmountLv3 = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 WMRefundAmountLv3 = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMRefundRegenBonusLv2 = 0.15f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float WMMinFireInterval = 0.05f;
 	// 三枪换弹：基础换弹时间（与手枪一致），随当前枪械技能等级加快（Lv2 / Lv3 换弹速度加成）

@@ -90,8 +90,8 @@ bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("非通用流派数"), Core.ArchetypeOrder.Num() - (Core.IsGenericArchetype(FName(TEXT("ARCH_GENERIC"))) ? 1 : 0), 6);
 	TestTrue(TEXT("技能表包含现有流派的基础行"), Core.Skills.Num() >= 33);
 	TestEqual(TEXT("楼层表行数"), Core.Floors.Num(), 5);
-	TestEqual(TEXT("波次表行数"), Core.Waves.Num(), 13);
-	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 8);
+	TestEqual(TEXT("波次表行数"), Core.Waves.Num(), 17);
+	TestEqual(TEXT("商店表行数"), Core.ShopItems.Num(), 10);
 	TestEqual(TEXT("三态权重行数"), Core.DraftStates.Num(), 3);
 
 	// 成长参数必须来自表（对照 M0 占位数据）
@@ -116,7 +116,7 @@ bool FRougeCoreLoadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("F01 存在"), F1 != nullptr);
 	if (F1)
 	{
-		TestEqual(TEXT("F01 波数"), F1->WaveCount, 3);
+		TestEqual(TEXT("F01 波数"), F1->WaveCount, 4);
 		TestEqual(TEXT("F01 基础金币"), F1->GoldBase, 50);
 		const FWaveRow* W1 = Core.FindWave(FName(TEXT("F01")), 1);
 		TestTrue(TEXT("F01 第 1 波存在"), W1 != nullptr);
@@ -757,7 +757,6 @@ bool FRougeShopBuyTest::RunTest(const FString& Parameters)
 	auto ExpectedDamage = [&Core](const FRougeRun& R) -> int32
 	{
 		float Mult = 1.f
-			+ Core.Tuning.StatBoostPistolDamagePct * R.StatBoostCount
 			+ Core.Tuning.WeaponModPistolDamagePct * R.GetWeaponModLevel(EWeaponTarget::Pistol);
 		for (const FRougeAffix& A : R.GetAffixes(EWeaponTarget::Pistol))
 		{
@@ -768,8 +767,9 @@ bool FRougeShopBuyTest::RunTest(const FString& Parameters)
 	const int32 DmgBefore = Run.GetPistolDamage();
 	TestTrue(TEXT("买基础数值提升"), Run.BuyItem(Stat, &Reason));
 	TestEqual(TEXT("扣款正确（基础数值提升）"), Run.Gold, 1000 - PriceAffix * 2 - PriceTicket - PriceStat);
-	TestEqual(TEXT("手枪伤害按占位公式提升"), Run.GetPistolDamage(), ExpectedDamage(Run));
-	TestTrue(TEXT("伤害确实提高了"), Run.GetPistolDamage() > DmgBefore);
+	TestEqual(TEXT("手枪基础伤害不重复增加"), Run.GetPistolDamage(), ExpectedDamage(Run));
+	TestEqual(TEXT("手枪基数维持"), Run.GetPistolDamage(), DmgBefore);
+	TestEqual(TEXT("所有伤害获得商店增益"), Run.GetFinalDamage(100), FMath::RoundToInt(100 * (1.f + Core.Tuning.StatBoostPistolDamagePct)));
 	TestEqual(TEXT("基础数值提升涨价"), Run.GetItemPrice(Stat), PriceStat + GrowthStat);
 	TestEqual(TEXT("已购次数 1"), Run.GetItemPurchaseCount(Stat), 1);
 
@@ -778,7 +778,10 @@ bool FRougeShopBuyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("刷新券累计 2"), Run.PendingBonusRefreshes, 2);
 	TestEqual(TEXT("刷新券价格再次上涨"), Run.GetItemPrice(Ticket), PriceTicket + GrowthTicket * 2);
 	TestTrue(TEXT("第二次买基础数值提升"), Run.BuyItem(Stat, &Reason));
-	TestEqual(TEXT("伤害两次叠加"), Run.GetPistolDamage(), ExpectedDamage(Run));
+	TestEqual(TEXT("伤害两次叠加"), Run.GetFinalDamage(100), FMath::RoundToInt(100 * (1.f + 2.f * Core.Tuning.StatBoostPistolDamagePct)));
+	Run.Library.Add({FName(TEXT("SKILL_GEN_01")), 2});
+	TestTrue(TEXT("通用技能和商店伤害只在最终倍率加算"), NearF(Run.GetDamageMultiplier(), 1.f + 2.f * Core.Tuning.StatBoostPistolDamagePct + 0.10f));
+	Run.Library.Pop();
 
 	// 金币不足：按钮不可用并给出还差多少
 	Run.Gold = 10;
@@ -835,6 +838,7 @@ bool FRougeShopStockTest::RunTest(const FString& Parameters)
 		for (int32 Visit = 0; Visit < 4; ++Visit)
 		{
 			R.OpenShop();
+			TestTrue(TEXT("全伤害强化稳定上架"), R.ShopStock.Contains(FName(TEXT("SHOP_STAT_MAXHP"))));
 			TestEqual(TEXT("上架件数 = min(调参表件数, 可上架商品数)"), R.ShopStock.Num(), ExpectedStock);
 			TSet<FName> Seen;
 			for (const FName& Id : R.ShopStock)
@@ -937,7 +941,7 @@ bool FRougeAscendTest::RunTest(const FString& Parameters)
 
 	const FFloorRow* F2 = Run.GetFloorRow();
 	TestTrue(TEXT("F02 行读表成功"), F2 != nullptr && F2->DisplayName.ToString() == TEXT("2F商业购物区"));
-	TestEqual(TEXT("F02 波数读表"), Run.GetWaveCount(), 3);
+	TestEqual(TEXT("F02 波数读表"), Run.GetWaveCount(), 4);
 	TestEqual(TEXT("F02 基础金币读表"), F2 ? F2->GoldBase : 0, 60);
 	const FWaveRow* F2W1 = Run.FindWaveRow(1);
 	TestTrue(TEXT("F02 第 1 波存在"), F2W1 != nullptr && F2W1->WaveIndex == 1 && F2W1->FloorId == FName(TEXT("F02")));
@@ -1190,7 +1194,7 @@ bool FRougeM3ExternalVersionTest::RunTest(const FString& Parameters)
 	const FName FirstLine = D.ActiveRiskLineId;
 	D.NotifySkillAcquired(External);
 	TestEqual(TEXT("外援版不产生第二条致命线"), D.ActiveRiskLineId, FirstLine);
-	TestEqual(TEXT("风险线表只有一条占位线"), Core.RiskLines.Num(), 1);
+	TestEqual(TEXT("风险线表包含两条正式风险线"), Core.RiskLines.Num(), 2);
 	return true;
 }
 
@@ -1226,6 +1230,7 @@ bool FRougeM3RiskLineTest::RunTest(const FString& Parameters)
 	Run.AddGold(1000);
 	Run.OpenShop();
 	TestTrue(TEXT("缓解品稳定上架"), Run.ShopStock.Contains(Line->MitigationShopItemId));
+	TestFalse(TEXT("其他风险线商品不会上架"), Run.CanItemAppearInStock(FName(TEXT("SHOP_RISK_02"))));
 	const float Before = Run.RiskValue;
 	FString Reason;
 	TestTrue(TEXT("可购买缓解品"), Run.BuyItem(Line->MitigationShopItemId, &Reason));
@@ -1275,6 +1280,17 @@ bool FRougeM3ShopAllTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("增幅器累计 1"), Run.PendingRefreshBoosts, 1);
 	TestTrue(TEXT("武器词条重塑可买（武器前置满足）"), Run.BuyItem(FName(TEXT("SHOP_AFFIX_PISTOL")), &Reason));
 	TestEqual(TEXT("进入手枪词条重塑"), Run.PendingAffixWeapon, EWeaponTarget::Pistol);
+	Run.PendingAffixWeapon = EWeaponTarget::None;
+	const FName HealItem(TEXT("SHOP_HEAL"));
+	TestFalse(TEXT("满血不推荐医疗包"), Run.CanItemAppearInStock(HealItem));
+	Run.PlayerHP = Run.GetPlayerMaxHP() / 2;
+	TestTrue(TEXT("受伤后医疗包可上架"), Run.CanItemAppearInStock(HealItem));
+	Run.ShopStock.Add(HealItem);
+	const int32 HPBefore = Run.PlayerHP;
+	TestTrue(TEXT("可购医疗包"), Run.BuyItem(HealItem, &Reason));
+	TestEqual(TEXT("医疗包按生命上限回复"), Run.PlayerHP, FMath::Min(Run.GetPlayerMaxHP(), HPBefore + FMath::RoundToInt(Run.GetPlayerMaxHP() * 0.35f)));
+	Run.PlayerHP = Run.GetPlayerMaxHP();
+	TestFalse(TEXT("满血不能重复购买医疗包"), Run.BuyItem(HealItem, &Reason));
 
 	// RequiresWeaponEquipped 判定：初始手枪/小刀已装备，副武器/道具未装备
 	TestTrue(TEXT("初始手枪视为已装备"), Run.IsWeaponEquipped(EWeaponTarget::Pistol));
@@ -1296,7 +1312,7 @@ bool FRougeM3WeaponAffixTest::RunTest(const FString& Parameters)
 	if (!Core.bValid) { AddError(TEXT("配置未加载，跳过")); return false; }
 
 	const FName PistolMod(TEXT("SKILL_01_02"));
-	const FName KnifeMod(TEXT("SKILL_02_02"));
+	const FName KnifeMod(TEXT("SKILL_GEN_04"));
 	TestFalse(TEXT("找到手枪改造技能"), PistolMod.IsNone());
 	TestFalse(TEXT("找到小刀改造技能"), KnifeMod.IsNone());
 	// 表中带 WeaponTarget 的流派数（配置数据是否覆盖每个流派，见 M3 报告待确认）
@@ -1318,6 +1334,10 @@ bool FRougeM3WeaponAffixTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("手枪改造提升伤害"), Run.GetPistolDamage() > Dmg0);
 	Run.Library.Add({KnifeMod, 3});
 	TestEqual(TEXT("小刀改造等级读库"), Run.GetWeaponModLevel(EWeaponTarget::Knife), 3);
+	Run.Library.Add({FName(TEXT("WS_KNIFE")), 3});
+	Run.Library.Add({FName(TEXT("MM_TRACER")), 3});
+	TestEqual(TEXT("断风刀不额外叠加隐藏小刀基础改造"), Run.GetWeaponModLevel(EWeaponTarget::Knife), 3);
+	TestEqual(TEXT("曳光弹不额外叠加隐藏手枪基础改造"), Run.GetWeaponModLevel(EWeaponTarget::Pistol), 2);
 
 	TestEqual(TEXT("初始词条槽数读调参表"), Run.PistolAffixes.Num(), Core.Tuning.AffixSlotsPerWeapon);
 	TestTrue(TEXT("词条概率合计为 1"), NearF(Core.Tuning.AffixCommonChance + Core.Tuning.AffixRareChance + Core.Tuning.AffixEpicChance, 1.f));
@@ -1416,7 +1436,7 @@ bool FRougeRewardTest::RunTest(const FString&)
 	TestEqual(TEXT("零概率"), RougeCombat::RollGold(Wave, Core.Tuning, Run.Rng), 0);
 	Wave.GoldDropChance = 1;
 	TestEqual(TEXT("必掉"), RougeCombat::RollGold(Wave, Core.Tuning, Run.Rng), FMath::RoundToInt(Core.Tuning.EnemyGoldDropAmount));
-	for (int32 Index = 1; Index <= 3; ++Index)
+	for (int32 Index = 1; Index <= 4; ++Index)
 	{
 		const auto* Row = Core.FindWave(TEXT("F01"), Index);
 		if (!Row) return false;
@@ -1425,9 +1445,9 @@ bool FRougeRewardTest::RunTest(const FString&)
 			Run.AddXP(FMath::RoundToInt(Core.Tuning.XpPerKill));
 		}
 	}
-	TestEqual(TEXT("一楼基础经验累计"), Run.Level, 6);
-	TestEqual(TEXT("升级排队"), Run.PendingLevelUps, 5);
-	TestEqual(TEXT("保留溢出经验"), Run.XP, 100);
+	TestEqual(TEXT("一楼基础经验累计"), Run.Level, 7);
+	TestEqual(TEXT("升级排队"), Run.PendingLevelUps, 6);
+	TestEqual(TEXT("保留溢出经验"), Run.XP, 80);
 	return true;
 }
 

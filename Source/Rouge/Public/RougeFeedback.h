@@ -24,6 +24,9 @@ public:
 	void Wall(const FHitResult& Hit);
 	void Blood(FVector Point, FVector Direction, bool bKilled, bool bElite);
 	void HeatMarker(FVector Point);
+    void CombatTrace(const FVector& From, const FVector& To, const FLinearColor& Color, float Width);
+    void SummonRift(const FVector& Center, const FLinearColor& Color, bool bArrival);
+    void CoreOrbit(const FVector& Center, float Time, bool bUnlocked);
 	void ElementMarker(FVector Point, int32 Element);
 	void HeatBurst(FVector Point, float Radius);
 	// 疾风剑豪技能特效：起风斩直线风刃 / 旋风斩范围环（bSecond = 3 级回风二段）

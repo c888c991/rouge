@@ -248,7 +248,8 @@ void ARougeGameMode::TickWeaponMaster(float DeltaSeconds)
 	WMEmptySoundCooldown = FMath::Max(0.f, WMEmptySoundCooldown - DeltaSeconds);
 	WMReloadHintCooldown = FMath::Max(0.f, WMReloadHintCooldown - DeltaSeconds);
 	// 弹药回收 Lv2：全部枪械备用弹夹回复速度 +15%
-	const float RegenSpeed = Run.GetSkillLevel(WM_AMMO) >= 2 ? 1.f + T.WMRefundRegenBonusLv2 : 1.f;
+	const int32 AmmoLevel = Run.GetSkillLevel(WM_AMMO);
+	const float RegenSpeed = 1.f + FMath::Max(0, AmmoLevel - 1) * T.WMRefundRegenBonusLv2;
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		const int32 Cap = GetWMAmmoCapFor(Index);
@@ -474,7 +475,7 @@ bool ARougeGameMode::WeaponMasterBullet(const FVector& Start, const FVector& Dir
 		}
 		if (Feedback)
 		{
-			Feedback->Blood(ImpactPoint, ShotDir, Enemy->GetHP() <= FinalDamage, Enemy->IsElite());
+			Feedback->Blood(ImpactPoint, ShotDir, Enemy->GetHP() <= Enemy->GetDamageForHit(FinalDamage), Enemy->IsElite());
 			if (bCrit) Feedback->CritSpark(Enemy->GetActorLocation() + FVector(0.f, 0.f, 70.f));
 		}
 		// 独立 GunHit 事件：不触发 PistolHit 旧被动（曳光弹 / 点火弹等）

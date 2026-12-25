@@ -111,6 +111,8 @@ public:
 	float GetLiftCameraOffset() const;
 	int32 GetBossHP() const;
 	int32 GetBossMaxHP() const;
+    int32 GetBossStage() const;
+    bool IsBossCoreUnlocked() const;
 	const FString& GetShopMessage() const { return ShopMessage; }
 	const FString& GetAffixMessage() const { return AffixMessage; }
 	bool IsRiskFatalDeath() const { return bRiskFatalDeath; }
@@ -119,6 +121,9 @@ public:
 	int32 GetWaveEnemiesToSpawn() const { return WaveEnemiesToSpawn; }
 	int32 GetWaveEnemiesSpawned() const { return WaveEnemiesSpawned; }
 	int32 GetAliveEnemyCount() const { return ActiveEnemies.Num(); }
+	const TArray<TObjectPtr<ARougeEnemy>>& GetActiveEnemies() const { return ActiveEnemies; }
+    ARougeEnemy* SpawnBossUnit(const FVector& Location, int32 Archetype, ARougeEnemy* TurretOwner = nullptr, bool bHeavyTurret = false);
+    void DespawnBossUnit(ARougeEnemy* Unit);
 	float GetIntermissionRemaining() const { return IntermissionTimer; }
 	int32 GetKillsThisRun() const { return KillsThisRun; }
 	int32 GetCurrentWaveNumber() const { return Run.WaveIndex; }
@@ -182,6 +187,24 @@ public:
 	bool KilledTarget() const { return bKill && HitTarget(); }
 	void NotifyEnemyKilled(ARougeEnemy* Enemy);
 	void DamagePlayer(int32 Amount);
+	void PlayTriEffect(int32 Element, const FVector& Start, const FVector& End, float Scale = 1.f);
+
+    void HealNearbyEnemies(ARougeEnemy* Caster);
+	void ApplySupportDebuff(ARougeEnemy* Caster, int32 Spell);
+	float GetOutgoingDamageMultiplier() const { return Run.GetDamageMultiplier() * (SupportWeakTime > 0.f ? .85f : 1.f); }
+	FString GetSupportStatus() const
+	{
+		FString Status;
+		if (SupportSlowTime > 0.f) Status += FString::Printf(TEXT("减速 %.1fs"), SupportSlowTime);
+		if (SupportWeakTime > 0.f)
+		{
+			if (!Status.IsEmpty()) Status += TEXT("  |  ");
+			Status += FString::Printf(TEXT("伤害削弱 %.1fs"), SupportWeakTime);
+		}
+		return Status;
+	}
+    void PlanEnemyKinds(const FWaveRow& Wave);
+
 	void ToggleLibraryPanel();
 
 	// ---- 调试指令（PIE 控制台按 ` 输入，详见 M2.md 调试指令一节） ----
@@ -244,7 +267,32 @@ public:
 	float GetWMReloadTime() const;
 	FString GetWeaponMasterStatus() const;
 
+#if WITH_EDITOR
+    void TickCombatBenchmark(float DeltaSeconds);
+#endif
+    UFUNCTION(BlueprintPure) int32 GetPlayerHealth() const { return Run.PlayerHP; }
+    UFUNCTION(Exec) void RougeArcherProbe();
+    UFUNCTION(Exec) void RougeBossProbe();
+    UFUNCTION(Exec) void RougeBossSkillsProbe();
+    UFUNCTION(Exec) void RougeBossDecisionProbe();
+    UFUNCTION(Exec) void RougeBossSummonPreview();
+    UFUNCTION(Exec) void RougeBossTowerReview();
+    UFUNCTION(Exec) void RougeBossEnterArena();
+    UFUNCTION(Exec) void RougeBossVisualPreview(int32 Attack = 0, int32 FirstType = 1);
+    UFUNCTION(Exec) void RougeSupportProbe();
+    UFUNCTION(Exec) void RougeBench(int32 Archetype, int32 TargetCount, float Seconds, int32 Gun, int32 Budget);
 private:
+	UPROPERTY(VisibleInstanceOnly) float SupportSlowTime = 0.f;
+	UPROPERTY(VisibleInstanceOnly) float SupportWeakTime = 0.f;
+#if WITH_EDITOR
+    float BenchRemaining = 0.f;
+    float BenchDuration = 0.f;
+    float BenchPulse = 0.f;
+    int32 BenchArchetype = 0;
+    int32 BenchGun = 1;
+    FVector BenchOrigin = FVector::ZeroVector;
+    TArray<TWeakObjectPtr<ARougeEnemy>> BenchTargets;
+#endif
 	// ---- 流程 ----
 	struct FFloorAnchors;
 	FFloorAnchors ReadFloorAnchors(ULevel* Scope, FName GroupTag = NAME_None) const;
@@ -304,6 +352,7 @@ private:
 	float IntermissionTimer = 0.f;
 	int32 FailedSpawns = 0;
 	TArray<bool> ElitePlan;
+    TArray<ERougeEnemyKind> EnemyKindPlan;
 	ECombatAction Action = ECombatAction::Ready;
 	EWeaponTarget EquippedWeapon = EWeaponTarget::Pistol;
 	EWeaponTarget PendingWeapon = EWeaponTarget::None;
@@ -593,7 +642,6 @@ private:
 	void ClearRemovedSkill(FName SkillId);
 	void ApplyTriSlow(ARougeEnemy* Enemy, float Fraction, float Duration, uint8 SourceMask);
 	void ExtendTriMark(ARougeEnemy* Enemy);
-	void PlayTriEffect(int32 Element, const FVector& Start, const FVector& End, float Scale = 1.f);
 	struct FFloorAnchors
 	{
 		TWeakObjectPtr<class AGreyboxBlock> Cab;

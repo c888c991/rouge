@@ -200,7 +200,7 @@ bool ARougeGameMode::UseTriSkill(FName SkillId, const FVector& Start, const FVec
 	const float RadiusMultiplier = ScopeLevel >= 2 ? 1.15f : 1.f;
 	const float MarkDuration = ScopeLevel > 0 ? 13.f : 11.f;
 	const float CooldownMultiplier = CasterLevel >= 2 ? .85f : CasterLevel == 1 ? .92f : 1.f;
-	const float Cooldowns[] = { 8.f, 9.f, 10.f };
+	const float Cooldowns[] = { 7.f, 8.f, 8.f };
 	const FVector Muzzle = Start + Direction * 36.f + Direction.Rotation().RotateVector(FVector(0, 20, -27));
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(UGameplayStatics::GetPlayerPawn(this, 0));
@@ -305,8 +305,8 @@ bool ARougeGameMode::UseTriSkill(FName SkillId, const FVector& Start, const FVec
 		const FTriMark Previous = TriMarks.FindRef(Enemy);
 		const int32 Old = Previous.Element;
 		const bool bReaction = Old != INDEX_NONE && Old != Element;
-		const int32 Direct = Element == Fire ? (Enemy != First ? 12 : Level >= 3 ? 32 : 24)
-			: Element == Ice ? 18 : Enemy == First ? 20 : 14;
+		const int32 Direct = Element == Fire ? (Enemy != First ? (Level >= 3 ? 20 : Level >= 2 ? 16 : 14) : Level >= 3 ? 50 : Level >= 2 ? 34 : 28)
+			: Element == Ice ? (Level >= 3 ? 42 : Level >= 2 ? 28 : 22) : Enemy == First ? (Level >= 3 ? 48 : Level >= 2 ? 32 : 25) : (Level >= 3 ? 25 : Level >= 2 ? 20 : 16);
 		const int32 Damage = (Old != INDEX_NONE && ResonanceLevel > 0 ? FMath::RoundToInt(Direct * 1.10f) : Direct)
 			+ (Previous.bReloadBonus ? 8 : 0);
 		ApplySkillDamage(Enemy, Damage);

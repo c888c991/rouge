@@ -14,6 +14,9 @@ class UVerticalBox;
 class UScrollBox;
 class UButton;
 class USizeBox;
+class UProgressBar;
+class UImage;
+class UTexture2D;
 
 /**
  * 《余烬回路》M2 占位界面（纯 C++ 构建的 UMG 控件树，不依赖蓝图资产与外部素材）：
@@ -51,6 +54,9 @@ public:
 	UFUNCTION() void OnDraft0();
 	UFUNCTION() void OnDraft1();
 	UFUNCTION() void OnDraft2();
+    UFUNCTION() void OnDraftDetails0();
+    UFUNCTION() void OnDraftDetails1();
+    UFUNCTION() void OnDraftDetails2();
 
 	UFUNCTION() void OnDiscard0();
 	UFUNCTION() void OnDiscard1();
@@ -131,6 +137,7 @@ private:
 	void RefreshLibraryPanel();
 	/** 每帧把场上炮台头顶投影到屏幕，更新血条位置、填充比例与颜色（池：2 哨戒 + 1 火力支援 + 1 余量） */
 	void UpdateTurretHealthBars();
+    void UpdateDuelistLabels();
 
 	static FString GetCategoryName(EShopCategory Category);
 
@@ -140,6 +147,7 @@ private:
 	UPROPERTY() TObjectPtr<UBorder> HudBorder;
 	UPROPERTY() TObjectPtr<UTextBlock> Reticle;
 	UPROPERTY() TObjectPtr<UTextBlock> WeaponText;
+	UPROPERTY() TObjectPtr<UProgressBar> ExperienceBar;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine1;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine2;
 	UPROPERTY() TObjectPtr<UTextBlock> HudLine3;
@@ -162,8 +170,18 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USizeBox>> TurretBarFillSizes;
 	UPROPERTY() TArray<TObjectPtr<UBorder>> TurretBarFills;
 
+    UPROPERTY() TArray<TObjectPtr<UBorder>> DuelistLabelBacks;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> DuelistLabelNames;
+    UPROPERTY() TArray<TObjectPtr<UBorder>> DuelistLabelIcons;
+    UPROPERTY() TArray<TObjectPtr<UImage>> DuelistLabelImages;
+    UPROPERTY() TArray<TObjectPtr<UTexture2D>> DuelistIconTextures;
+    UPROPERTY() TArray<TObjectPtr<USizeBox>> DuelistLabelFillSizes;
+    UPROPERTY() TArray<TObjectPtr<UBorder>> DuelistLabelFills;
+
 	/** 技能库列表是否展开（Tab 切换；弹窗打开时暂时隐藏） */
 	bool bLibraryVisible = false;
+    bool bDraftDetails[3] = {false,false,false};
+    FName DraftDetailIds[3] = {NAME_None,NAME_None,NAME_None};
 
 	/** 上一帧的提示文字（避免每帧重复 SetText） */
 	FString CachedHint;

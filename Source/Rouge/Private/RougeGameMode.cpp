@@ -269,6 +269,15 @@ void ARougeGameMode::LogLine(const FString& Text)
 void ARougeGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (Overlay == ERougeOverlay::None)
+	{
+		SupportSlowTime = FMath::Max(0.f, SupportSlowTime - DeltaSeconds);
+		SupportWeakTime = FMath::Max(0.f, SupportWeakTime - DeltaSeconds);
+		if (Phase != ERougePhase::Combat) SupportSlowTime = SupportWeakTime = 0.f;
+	}
+#if WITH_EDITOR
+    TickCombatBenchmark(DeltaSeconds);
+#endif
 
 	// M3：风险线只在没有弹窗（未暂停）时增长，暂停期间不推进
 	if (Overlay == ERougeOverlay::None && Phase != ERougePhase::LiftArrival && Phase != ERougePhase::BossCleared
@@ -357,6 +366,7 @@ void ARougeGameMode::StartWave(int32 InWaveIndex)
 	}
 	Run.WaveIndex = InWaveIndex;
 	ElitePlan = RougeCombat::PlanWave(*WaveRow, Run.Rng);
+    PlanEnemyKinds(*WaveRow);
 	WaveEnemiesToSpawn = ElitePlan.Num();
 	FailedSpawns = 0;
 	WaveEnemiesSpawned = 0;
@@ -409,23 +419,47 @@ bool ARougeGameMode::SpawnOneEnemy()
 	// 胶囊底端留出扫掠余量。贴在地面上生成会阻断水平移动。
 	constexpr double FloorClearance = 2.0;
 	Loc.Z += T.EnemyCapsuleHalfHeight + FloorClearance;
-	const float Angle = Run.Rng.FRandRange(0, 2 * PI);
-	const float Scatter = Run.Rng.FRandRange(0, T.EnemySpawnScatter);
-	const FVector Offset(FMath::Cos(Angle) * Scatter, FMath::Sin(Angle) * Scatter, 0);
-	const auto Shape = FCollisionShape::MakeCapsule(T.EnemyCapsuleRadius + 1, T.EnemyCapsuleHalfHeight);
-	auto Blocked = [&](const FVector& Point)
+	// 先检查静态障碍和已有角色，避免刷怪口拥挤时连续生成失败。
+	const FVector Center = Loc;
+	const auto StaticShape = FCollisionShape::MakeCapsule(T.EnemyCapsuleRadius + 1, T.EnemyCapsuleHalfHeight);
+	const auto PawnShape = FCollisionShape::MakeCapsule(T.EnemyCapsuleRadius + 10, T.EnemyCapsuleHalfHeight);
+	bool bFound = false;
+	const bool bBossFloor = Run.GetFloorRow() && Run.GetFloorRow()->IsBossFloor;
+	// 原刷怪口拥挤时，普通波次可以从其他已定义刷怪口生成。
+	for (int32 Pass = 0; Pass < (bBossFloor ? 1 : 4) && !bFound; ++Pass)
 	{
-		return GetWorld()->OverlapAnyTestByObjectType(Point, FQuat::Identity,
-			FCollisionObjectQueryParams(ECC_WorldStatic), Shape);
-	};
-	if (!Blocked(Loc + Offset)) Loc += Offset;
-	else if (Blocked(Loc)) return false;
-
+		FVector Origin = Center;
+		if (Pass > 0)
+		{
+			Origin.X = FloorAnchors.SpawnPoints[Pass - 1].X;
+			Origin.Y = FloorAnchors.SpawnPoints[Pass - 1].Y;
+			if (FVector::DistSquared2D(Origin, Center) < 1.f) continue;
+		}
+		for (int32 Attempt = 0; Attempt < 20; ++Attempt)
+		{
+			const float Angle = Run.Rng.FRandRange(0, 2 * PI);
+			const float Radius = Run.Rng.FRandRange(0, T.EnemySpawnScatter * (bBossFloor ? 1.f : 1.f + Attempt / 7));
+			const FVector Candidate = Origin + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0);
+			if (GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_WorldStatic), StaticShape)) continue;
+			if (GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_Pawn), PawnShape)) continue;
+			Loc = Candidate;
+			bFound = true;
+			break;
+		}
+	}
+	if (!bFound) return false;
 	auto* Enemy = GetWorld()->SpawnActor<ARougeEnemy>(ARougeEnemy::StaticClass(), Loc, FRotator::ZeroRotator);
 	if (!Enemy) return false;
 	const FFloorRow* Floor = Run.GetFloorRow();
 	if (Floor && Floor->IsBossFloor) Enemy->InitBoss(this);
-	else Enemy->InitEnemy(this, ElitePlan[WaveEnemiesSpawned]);
+	else
+    {
+        const ERougeEnemyKind Kind = EnemyKindPlan.IsValidIndex(WaveEnemiesSpawned)
+            ? EnemyKindPlan[WaveEnemiesSpawned] : ERougeEnemyKind::Melee;
+        Enemy->InitArchetype(this, Kind, Run.FloorIndex);
+    }
 	ActiveEnemies.Add(Enemy);
 	return true;
 }
@@ -492,12 +526,7 @@ void ARougeGameMode::NotifyEnemyKilled(ARougeEnemy* Enemy)
 		Run.AddGold(RougeCombat::RollGold(*WaveRow, Core.Tuning, Run.Rng));
 	}
 
-	// 升级：立刻暂停并弹三选一（多次升级按队列逐个弹）
-	if (Overlay == ERougeOverlay::None && Run.PendingLevelUps > 0
-		&& (Phase == ERougePhase::Combat || Phase == ERougePhase::Intermission))
-	{
-		OpenDraftFromPending();
-	}
+	// 升级保留在队列，玩家按 Tab 后才打开选择。
 }
 
 void ARougeGameMode::BeginAction(ECombatAction NewAction, float Seconds)
@@ -697,7 +726,12 @@ void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
 			}
 			// M5.5 疾风剑豪：断风连击、风隙引爆、剑意获取
 			ApplyWindKnifeOnHit(Enemy, Damage, Dir, Index == 0);
-			bKill = Enemy->GetHP() <= Damage;
+			// 太刀命中列表按距离排序。首个目标全额，其他目标的本次挥砍伤害减半。
+			if (bWindKatana && Index > 0)
+			{
+				Damage = FMath::Max(1, FMath::RoundToInt(Damage * .5f));
+			}
+			bKill = Enemy->GetHP() <= Enemy->GetDamageForHit(Damage);
 			if (bKill)
 			{
 				WindOnKnifeKill();
@@ -722,7 +756,7 @@ void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
 		WindOnPistolHit(Enemy);
 		// 惊雷使：手枪命中叠电荷（蓄雷弹 2 级命中前 3 层增伤、3 级换弹首发叠满）
 		ThunderOnPistolHit(Enemy, Damage);
-		if (PistolLevel > 0 && Enemy->GetHP() > Damage)
+		if (PistolLevel > 0 && Enemy->GetHP() > Enemy->GetDamageForHit(Damage))
 		{
 			const bool bWeakPoint = Hit.ImpactPoint.Z > Enemy->GetActorLocation().Z + 25.f;
 			int32& Streak = HeatTargets.FindOrAdd(Enemy).PistolHits;
@@ -733,7 +767,7 @@ void ARougeGameMode::Strike(const FVector& Start, const FVector& Dir)
 				MarkForHeat(Enemy, Core.Tuning.FoundryMarkDuration);
 			}
 		}
-		bKill = Enemy->GetHP() <= Damage;
+		bKill = Enemy->GetHP() <= Enemy->GetDamageForHit(Damage);
 		const bool bHadThunderCharge = GetThunderCharges(Enemy) > 0;
 		const FVector EnemyLoc = Enemy->GetActorLocation();
 		Feedback->Blood(bKill ? EnemyLoc : Hit.ImpactPoint, Dir, bKill, Enemy->IsElite());
@@ -788,11 +822,11 @@ void ARougeGameMode::DamagePlayer(int32 Amount)
 
 void ARougeGameMode::OpenDraftFromPending()
 {
-	if (Overlay != ERougeOverlay::None || Run.PendingLevelUps <= 0)
+	if (Overlay != ERougeOverlay::None || (!Run.Draft.bActive && Run.PendingLevelUps <= 0))
 	{
 		return;
 	}
-	if (!Run.OpenDraft())
+	if (!Run.Draft.bActive && !Run.OpenDraft())
 	{
 		return;
 	}
@@ -805,15 +839,8 @@ void ARougeGameMode::OnDraftFinished()
 {
 	bReplacePickPending = false;
 	PendingReplaceSkillId = NAME_None;
-	if (Run.PendingLevelUps > 0 && Run.OpenDraft())
-	{
-		// 升级队列还有：继续弹下一个三选一（保持暂停）
-		SetOverlay(ERougeOverlay::Draft);
-	}
-	else
-	{
-		SetOverlay(ERougeOverlay::None);
-	}
+	// 连续升级留待玩家下次按 Tab 处理。
+	SetOverlay(ERougeOverlay::None);
 }
 
 // =====================================================================
@@ -1914,6 +1941,14 @@ void ARougeGameMode::UI_RestartRun()
 
 void ARougeGameMode::ToggleLibraryPanel()
 {
+    if (Overlay != ERougeOverlay::None) return;
+    if ((Phase == ERougePhase::Combat || Phase == ERougePhase::Intermission
+        || Phase == ERougePhase::ShopUnlocked || Phase == ERougePhase::BossCleared)
+        && (Run.PendingLevelUps > 0 || Run.Draft.bActive))
+    {
+        OpenDraftFromPending();
+        return;
+    }
 	if (UIWidget)
 	{
 		UIWidget->ToggleLibraryPanel();
@@ -1998,7 +2033,6 @@ void ARougeGameMode::RougeAddXP(int32 Amount)
 	}
 	Run.AddXP(Amount);
 	SetHint(FString::Printf(TEXT("调试：经验 +%d（当前 Lv%d，经验 %d/%d）"), Amount, Run.Level, Run.XP, Run.GetXPToNextLevel()), 3.f);
-	OpenDraftFromPending();
 	RefreshUI();
 }
 
@@ -2326,4 +2360,86 @@ void ARougeGameMode::RougeReroll(int32 Weapon, int32 Slot)
 		W == EWeaponTarget::Pistol ? TEXT("初始手枪") : TEXT("小刀"), Slot, *Run.GetAffixSummary(W)));
 	SetHint(TEXT("调试：词条已重塑"), 3.f);
 	RefreshUI();
+}
+
+void ARougeGameMode::PlanEnemyKinds(const FWaveRow& Wave)
+{
+    EnemyKindPlan.Reset();
+    for (int32 Index = 0; Index < Wave.ArcherCount; ++Index) EnemyKindPlan.Add(ERougeEnemyKind::Archer);
+    for (int32 Index = 0; Index < Wave.BulwarkCount; ++Index) EnemyKindPlan.Add(ERougeEnemyKind::Bulwark);
+    for (int32 Index = 0; Index < Wave.SupportCount; ++Index) EnemyKindPlan.Add(ERougeEnemyKind::Support);
+    while (EnemyKindPlan.Num() < Wave.EnemyCount) EnemyKindPlan.Add(ERougeEnemyKind::Melee);
+    for (int32 Index = EnemyKindPlan.Num() - 1; Index > 0; --Index)
+        EnemyKindPlan.Swap(Index, Run.Rng.RandRange(0, Index));
+}
+
+void ARougeGameMode::HealNearbyEnemies(ARougeEnemy* Caster)
+{
+    if (!IsValid(Caster)) return;
+    for (ARougeEnemy* Enemy : ActiveEnemies)
+    {
+        if (IsValid(Enemy) && Enemy != Caster && !Enemy->IsBoss()
+            && FVector::DistSquared(Enemy->GetActorLocation(), Caster->GetActorLocation()) <= FMath::Square(450.f))
+            Enemy->Heal(12 + Run.FloorIndex * 2);
+    }
+}
+
+void ARougeGameMode::ApplySupportDebuff(ARougeEnemy* Caster, int32 Spell)
+{
+	if (!IsValid(Caster) || Phase != ERougePhase::Combat || Overlay != ERougeOverlay::None) return;
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Player || FVector::DistSquared(Player->GetActorLocation(), Caster->GetActorLocation()) > FMath::Square(750.f)) return;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(Caster);
+	if (GetWorld()->LineTraceTestByObjectType(Caster->GetActorLocation(), Player->GetActorLocation(),
+		FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return;
+	if (Spell == 1)
+	{
+		SupportSlowTime = FMath::Max(SupportSlowTime, 2.f);
+		UpdatePlayerMaxWalkSpeed();
+	}
+	else if (Spell == 2)
+	{
+		SupportWeakTime = FMath::Max(SupportWeakTime, 2.f);
+	}
+}
+
+// Boss 召唤物也加入现有敌人列表，供玩家技能和炮台正确索敌。
+ARougeEnemy* ARougeGameMode::SpawnBossUnit(const FVector& Location, int32 Archetype, ARougeEnemy* TurretOwner, bool bHeavyTurret)
+{
+    if (!GetWorld()) return nullptr;
+    const auto& T = Core.Tuning;
+    const FCollisionShape Shape = FCollisionShape::MakeCapsule(T.EnemyCapsuleRadius + 3, T.EnemyCapsuleHalfHeight);
+    for (int32 I = 0; I < 9; ++I)
+    {
+        const FVector Candidate = Location + FVector::ForwardVector.RotateAngleAxis(45.f*I, FVector::UpVector) * (I == 0 ? 0.f : 110.f);
+        if (GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), Shape)
+            || GetWorld()->OverlapAnyTestByObjectType(Candidate, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), Shape)) continue;
+        auto* Unit = GetWorld()->SpawnActor<ARougeEnemy>(ARougeEnemy::StaticClass(), Candidate, FRotator::ZeroRotator);
+        if (!Unit) return nullptr;
+        if (TurretOwner) Unit->InitHostileTurret(this, TurretOwner, bHeavyTurret);
+        else if (Archetype == 0) Unit->InitArchetype(this, ERougeEnemyKind::Melee, 3);
+        else Unit->InitDuelist(this, Archetype);
+        ActiveEnemies.Add(Unit);
+        return Unit;
+    }
+    return nullptr;
+}
+
+void ARougeGameMode::DespawnBossUnit(ARougeEnemy* Unit)
+{
+    if (!Unit) return;
+    ActiveEnemies.Remove(Unit);
+    Unit->Destroy();
+}
+
+int32 ARougeGameMode::GetBossStage() const
+{
+    for (const auto& Enemy : ActiveEnemies) if (IsValid(Enemy) && Enemy->IsBoss()) return Enemy->GetBossStage();
+    return 0;
+}
+bool ARougeGameMode::IsBossCoreUnlocked() const
+{
+    for (const auto& Enemy : ActiveEnemies) if (IsValid(Enemy) && Enemy->IsBoss()) return Enemy->IsCoreUnlocked();
+    return false;
 }

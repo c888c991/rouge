@@ -168,7 +168,7 @@ void ARougeGameMode::DealWindDamage(ARougeEnemy* Enemy, int32 Damage, const FVec
 	{
 		return;
 	}
-	const bool bWillKill = Enemy->GetHP() <= Damage;
+	const bool bWillKill = Enemy->GetHP() <= Enemy->GetDamageForHit(Damage);
 	TGuardValue<bool> Guard(bApplyingSkillDamage, true);
 	Enemy->ApplyHit(Damage, Direction, KnockbackOverride);
 	if (bWillKill)
@@ -747,7 +747,7 @@ void ARougeGameMode::UpdatePlayerMaxWalkSpeed()
 		}
 		return;
 	}
-	float Mult = TriSpeedTime > 0.f ? 1.12f : 1.f;
+	float Mult = (SupportSlowTime > 0.f ? .8f : 1.f) * (TriSpeedTime > 0.f ? 1.12f : 1.f) * (1.f + 0.04f * Run.GetSkillLevel(FName(TEXT("SKILL_GEN_02"))));
 	if (FoundryChainCooldown > T.FoundryChainCooldown - T.FoundryChainSpeedDuration)
 	{
 		Mult *= T.FoundryChainSpeedMultiplier;

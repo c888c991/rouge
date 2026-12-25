@@ -100,7 +100,7 @@
 | 字段 | 说明 |
 | --- | --- |
 | RowName | 商品 ID |
-| Category | `RiskMitigation` / `RefreshTicket` / `PassiveSlot` / `AffixReroll` / `StatBoost` / `RefreshBoost` / `Revive` |
+| Category | `RiskMitigation` / `RefreshTicket` / `PassiveSlot` / `AffixReroll` / `StatBoost` / `RefreshBoost` / `Revive` / `Heal` |
 | Price / PriceGrowthPerPurchase | 价格与每次购买后的加价 |
 | MaxPurchasesPerRun | 每局限购，0 表示不限；被动槽扩展固定为 1 |
 | StockWeight | 商品池抽取权重，必须 > 0 |
@@ -136,7 +136,7 @@
 | HintDuration | 8.0 | 屏幕占位提示文字停留秒数（上楼触发区提示等） |
 | PlayerMaxHP | 100 | 玩家生命上限（M2 占位） |
 | PistolDamage / PistolFireInterval / PistolRange | 25 / 0.25 / 3000 | 占位手枪单发伤害 / 射击间隔（秒）/ 射程（厘米）（M2） |
-| StatBoostPistolDamagePct | 0.05 | 商店「基础数值提升」每次购买：手枪伤害 +5%（加算，M2 占位效果） |
+| StatBoostPistolDamagePct | 0.05 | 商店「全伤害强化」每次购买：全部对敌伤害 +5%（最终扣血时与通用伤害提升加算一次） |
 | XpPerKill | 20 | 击杀 1 只敌人获得的经验（M2 占位） |
 | XpLevelBase / XpLevelGrowth | 60 / 20 | 1→2 级所需经验 / 每升 1 级所需经验增量（M2 占位经验曲线） |
 | EnemyMaxHP / EnemyMoveSpeed | 50 / 220 | 占位敌人生命 / 移速（厘米/秒）（M2） |

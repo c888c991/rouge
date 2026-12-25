@@ -900,3 +900,50 @@ void ARougeFeedback::Tick(float DeltaSeconds)
 		}
 	}
 }
+
+// 短时轨迹只负责显示，不参与伤害判定。
+void ARougeFeedback::CombatTrace(const FVector& From, const FVector& To, const FLinearColor& Color, float Width)
+{
+    const FVector Delta = To - From;
+    const float Length = Delta.Size();
+    if (Length < 1.f) return;
+    auto& Beam = Place(Marks,(From+To)*.5f,FVector(Length,Width,Width),Color,.13f);
+    Beam.Mesh->SetWorldRotation(Delta.Rotation());
+    Place(Glow,From,FVector(Width*5.f),Color,.09f,.55f,EShape::Sphere);
+    for (int32 I=1; I<=5; ++I)
+        Place(Marks,FMath::Lerp(From,To,I/6.f),FVector(Width*2.f),Color,.18f);
+}
+
+void ARougeFeedback::SummonRift(const FVector& Center, const FLinearColor& Color, bool bArrival)
+{
+    const FVector Ground = Center - FVector(0,0,82);
+    const int32 Count = bArrival ? 24 : 16;
+    const float Radius = bArrival ? 105.f : 88.f;
+    for (int32 I=0; I<Count; ++I)
+    {
+        const float Angle = 2.f*PI*I/Count;
+        const FVector Radial(FMath::Cos(Angle),FMath::Sin(Angle),0);
+        auto& Rim = Place(Marks,Ground+Radial*Radius,FVector(24,5,4),Color,.23f);
+        Rim.Mesh->SetWorldRotation(FRotator(0,FMath::RadiansToDegrees(Angle)+90.f,0));
+        auto& Spark = Place(Debris,Ground+Radial*(Radius*.65f)+FVector(0,0,12.f+(I%4)*19.f),
+            FVector(5,5,bArrival ? 22.f : 13.f),Color,.28f);
+        Spark.Velocity = FVector(0,0,bArrival ? 330.f : 160.f) + Radial*(bArrival ? 95.f : -30.f);
+    }
+    if (bArrival)
+    {
+        Place(Glow,Center,FVector(90),Color,.24f,.35f,EShape::Sphere);
+        Sound(TEXT("Latch"),.75f);
+    }
+}
+
+void ARougeFeedback::CoreOrbit(const FVector& Center, float Time, bool bUnlocked)
+{
+    const FLinearColor Color = bUnlocked ? FLinearColor(.2f,3,4) : FLinearColor(4,.8f,.12f);
+    for (int32 I=0; I<8; ++I)
+    {
+        const float A = Time*2.f + I*2.f*PI/8.f;
+        const FVector Offset(FMath::Cos(A)*46.f,FMath::Sin(A)*46.f,FMath::Sin(A*2.f)*19.f);
+        Place(Marks,Center+Offset,FVector(7,7,12),Color,.22f);
+    }
+    Place(Glow,Center,FVector(19),Color,.22f,.65f,EShape::Sphere);
+}

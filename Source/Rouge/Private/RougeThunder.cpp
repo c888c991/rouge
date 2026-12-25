@@ -210,7 +210,7 @@ bool ARougeGameMode::DealThunderDamage(ARougeEnemy* Enemy, int32 Damage, bool bD
 	{
 		return false;
 	}
-	const bool bWillKill = Enemy->GetHP() <= Damage;
+	const bool bWillKill = Enemy->GetHP() <= Enemy->GetDamageForHit(Damage);
 	const bool bWasChargedInEvent = Ctx.Charged.Contains(Enemy);
 	const FVector DeathLoc = Enemy->GetActorLocation();
 	{

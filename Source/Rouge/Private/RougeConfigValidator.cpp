@@ -299,9 +299,9 @@ bool URougeConfigValidator::ValidateFloors(const UDataTable* FloorTable, const U
 				AddError(OutErrors, FString::Printf(TEXT("Boss 层 %s 必须开启撤离前商店与楼顶撤离点"), *FloorName.ToString()));
 			}
 		}
-		else if (Row->WaveCount != 3)
+		else if (Row->WaveCount != 4)
 		{
-			AddError(OutErrors, FString::Printf(TEXT("普通层 %s 的波数必须是 3，当前 %d"), *FloorName.ToString(), Row->WaveCount));
+			AddError(OutErrors, FString::Printf(TEXT("普通层 %s 的波数必须是 4，当前 %d"), *FloorName.ToString(), Row->WaveCount));
 		}
 
 		if (!Row->HasShopAfterWaves && !Row->HasPreEvacuationShop)
